@@ -5,10 +5,29 @@ import type { Estado } from './reglas.ts';
  * La clave incluye el tamaño del contenido: si agregan o quitan preguntas, una
  * partida vieja apuntaría a índices que ya no existen, así que se ignora.
  */
-const CLAVE = `hasta-la-estrella:2:${[
+const CLAVE = `hasta-la-estrella:3:${[
   ...Object.values(CATEGORIAS).map((c) => c.preguntas.length),
   DINAMICAS.length,
 ].join('-')}`;
+
+type Preferencia = 'pausa' | 'plano';
+
+export function leerPreferencia(nombre: Preferencia): boolean | null {
+  try {
+    const valor = localStorage.getItem(`hasta-la-estrella:${nombre}`);
+    return valor === null ? null : valor === 'si';
+  } catch {
+    return null;
+  }
+}
+
+export function guardarPreferencia(nombre: Preferencia, valor: boolean): void {
+  try {
+    localStorage.setItem(`hasta-la-estrella:${nombre}`, valor ? 'si' : 'no');
+  } catch {
+    // Sin almacenamiento la preferencia dura lo que dure la pestaña.
+  }
+}
 
 export function cargar(): Estado | null {
   try {

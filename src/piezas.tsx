@@ -1,40 +1,30 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { COLORES_CASILLA, COLORES_FICHA, TRAZOS } from './dibujos.ts';
 import type { Jugador, TipoCasilla } from './reglas.ts';
 
-export const COLORES_FICHA = ['#ffd23f', '#5cc8ff', '#ff8fc0', '#7be0ad', '#ff9a52', '#c9a2ff', '#f4f4f4', '#c3e84f'];
-
-export const TIPOS_CASILLA: Record<TipoCasilla, { nombre: string; color: string; explicacion: string }> = {
-  pregunta: { nombre: 'Pregunta', color: '#d42a48', explicacion: 'Apuesta de 1 a 3 sorbos. Si aciertas, los repartes; si fallas, te los tomas.' },
-  ruleta: { nombre: 'Ruleta', color: '#7b3fa0', explicacion: 'Gira y que decida la suerte.' },
-  regalo: { nombre: 'Regalo', color: '#1b6ca8', explicacion: 'Ganas una carta. Puedes guardar hasta 3.' },
-  grinch: { nombre: 'Grinch', color: '#4f7a12', explicacion: 'Inventas una regla. Dura hasta tu próximo turno, o hasta que otro Grinch ponga la suya. Quien la rompa toma 1 sorbo.' },
-  todos: { nombre: 'Todos juegan', color: '#b84a05', explicacion: 'Yo nunca, quién es más probable o un reto para todo el grupo.' },
+export const TIPOS_CASILLA: Record<TipoCasilla, { nombre: string; explicacion: string }> = {
+  pregunta: { nombre: 'Pregunta', explicacion: 'Apuesta de 1 a 3 sorbos. Si aciertas, los repartes; si fallas, te los tomas.' },
+  ruleta: { nombre: 'Ruleta', explicacion: 'Gira y que decida la suerte.' },
+  regalo: { nombre: 'Regalo', explicacion: 'Ganas una carta. Puedes guardar hasta 3.' },
+  grinch: { nombre: 'Grinch', explicacion: 'Inventas una regla. Dura hasta tu próximo turno, o hasta que otro Grinch ponga la suya. Quien la rompa toma 1 sorbo.' },
+  todos: { nombre: 'Todos juegan', explicacion: 'Yo nunca, quién es más probable o un reto para todo el grupo.' },
 };
 
+export const estrellas = (n: number) => `${n} ${n === 1 ? 'estrella' : 'estrellas'}`;
 export const sorbos = (n: number) => (n === 1 ? '1 sorbo' : `${n} sorbos`);
 
 export const sinMovimiento = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Dibujo de cada casilla, centrado en 0,0 y de unas 30 unidades. */
 export function DibujoCasilla({ tipo }: { tipo: TipoCasilla }) {
-  switch (tipo) {
-    case 'pregunta':
-      return <text className="dibujo-letra" textAnchor="middle" y="11">?</text>;
-    case 'ruleta':
-      return <path className="dibujo-linea" d="M0-13a13 13 0 1 0 .01 0M0-13V13M-13 0H13M-9-9 9 9M9-9-9 9" />;
-    case 'regalo':
-      return <path className="dibujo-linea" d="M-12-4H12V13H-12ZM0-4V13M0-4C-4-14-13-12-8-4M0-4C4-14 13-12 8-4" />;
-    case 'grinch':
-      return <path className="dibujo-linea" d="M-13-10-3-5M13-10 3-5M-7 0v1M7 0v1M-11 8C-4 14 6 13 12 4" />;
-    case 'todos':
-      return <path className="dibujo-linea" d="M-13-11H-3L-5 2H-11ZM-8 2V12M-12 12H-4M3-11H13L11 2H5ZM8 2V12M4 12H12" />;
-  }
+  if (tipo === 'pregunta') return <text className="dibujo-letra" textAnchor="middle" y="11">?</text>;
+  return <path className="dibujo-linea" d={TRAZOS[tipo]} />;
 }
 
 export function IconoCasilla({ tipo }: { tipo: TipoCasilla }) {
   return (
     <svg className="icono-casilla" viewBox="-26 -26 52 52" aria-hidden="true">
-      <circle r="25" fill={TIPOS_CASILLA[tipo].color} />
+      <circle r="25" fill={COLORES_CASILLA[tipo]} />
       <DibujoCasilla tipo={tipo} />
     </svg>
   );

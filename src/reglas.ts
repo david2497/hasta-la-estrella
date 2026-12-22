@@ -1,17 +1,27 @@
 import { CATEGORIAS, DINAMICAS, RETOS_SIN_ALCOHOL, type CategoriaId } from './contenido.ts';
 
-export const META = 25;
+/** Las primeras 15 casillas cruzan la ciudad; la 15 es la plaza al pie del árbol. */
+export const CIUDAD = 15;
+export const META = 40;
+/** Segundos de juego antes de la última subida. */
+export const DURACION = 60 * 60;
 export const MAX_CARTAS = 3;
 export const MIN_JUGADORES = 2;
 export const MAX_JUGADORES = 8;
 export const MAX_NOMBRE = 12;
 export const MAX_REGLA = 80;
+export const SORBOS_ESTRELLA = 2;
 export const SORBOS_FINAL = 5;
 
 export type TipoCasilla = 'pregunta' | 'ruleta' | 'regalo' | 'grinch' | 'todos';
 
-/** Casillas 1 a 24, en orden. La 0 es la salida y la 25 es la estrella. */
+/** Casillas 1 a 39, en orden. La 0 es la salida y la 40 es la estrella. */
 export const CASILLAS: readonly TipoCasilla[] = [
+  // Ciudad
+  'pregunta', 'regalo', 'todos', 'pregunta', 'ruleta',
+  'grinch', 'pregunta', 'regalo', 'ruleta', 'pregunta',
+  'todos', 'pregunta', 'regalo', 'ruleta', 'grinch',
+  // Árbol
   'pregunta', 'regalo', 'todos', 'pregunta', 'ruleta', 'grinch',
   'pregunta', 'regalo', 'ruleta', 'pregunta', 'todos', 'pregunta',
   'regalo', 'ruleta', 'grinch', 'pregunta', 'todos', 'ruleta',
@@ -50,6 +60,7 @@ export interface Jugador {
   siglas: string;
   sinAlcohol: boolean;
   posicion: number;
+  estrellas: number;
   cartas: Carta[];
   sorbos: number;
   retos: number;
@@ -84,6 +95,8 @@ export interface Estado {
   jugadores: Jugador[];
   turno: number;
   turnos: number;
+  /** Tiempo jugado con la página abierta. */
+  segundos: number;
   dado: number | null;
   fase: Fase;
   doble: boolean;
@@ -104,7 +117,8 @@ export type Accion =
   | { tipo: 'quienesToman'; jugadores: number[] }
   | { tipo: 'repartir'; cantidades: Record<number, number> }
   | { tipo: 'defender'; trago: number; carta: CartaDefensa }
-  | { tipo: 'continuar' };
+  | { tipo: 'continuar' }
+  | { tipo: 'reloj'; segundos: number };
 
 /** Dos letras por nombre. Si chocan (Marta y Maximiliano), prueba con las letras siguientes. */
 export function crearSiglas(nombres: string[]): string[] {
@@ -125,10 +139,11 @@ export function crearPartida(jugadores: { nombre: string; sinAlcohol: boolean }[
   const siglas = crearSiglas(jugadores.map((j) => j.nombre));
   return {
     jugadores: jugadores.map((j, id) => ({
-      ...j, id, siglas: siglas[id]!, posicion: 0, cartas: [], sorbos: 0, retos: 0, repartidos: 0,
+      ...j, id, siglas: siglas[id]!, posicion: 0, estrellas: 0, cartas: [], sorbos: 0, retos: 0, repartidos: 0,
     })),
     turno: 0,
     turnos: 0,
+    segundos: 0,
     dado: null,
     fase: { tipo: 'tirar' },
     doble: false,
@@ -193,6 +208,8 @@ function pasarA(e: Estado, luego: Luego): void {
     e.fase = { tipo: luego };
     return;
   }
+  const actual = e.jugadores[e.turno]!;
+  if (actual.posicion === META) actual.posicion = CIUDAD;
   e.turno = (e.turno + 1) % e.jugadores.length;
   e.turnos += 1;
   e.dado = null;
@@ -266,11 +283,24 @@ function anotar(jugador: Jugador, sorbos: number): void {
 
 /** Aplica una acción. Si no es válida en la fase actual (p. ej. un doble clic), devuelve el mismo estado. */
 export function reducir(estado: Estado, accion: Accion): Estado {
+  if (accion.tipo === 'reloj') {
+    // Sin clonar: la fase sigue siendo la misma y la pantalla no se reinicia en cada tic.
+    return estado.fase.tipo === 'final' ? estado : { ...estado, segundos: estado.segundos + accion.segundos };
+  }
   const e = structuredClone(estado);
   return aplicar(e, accion) ? e : estado;
 }
 
-function aplicar(e: Estado, accion: Accion): boolean {
+export const esUltimaSubida = (e: Estado) => e.segundos >= DURACION;
+
+/** Más estrellas; si hay empate, quien cerró la partida; si no está entre los empatados, quien vaya más arriba, y luego el orden de turno. */
+function elegirGanador(e: Estado, cierra: Jugador): Jugador {
+  const maximo = Math.max(...e.jugadores.map((j) => j.estrellas));
+  if (cierra.estrellas === maximo) return cierra;
+  return e.jugadores.filter((j) => j.estrellas === maximo).reduce((a, b) => (b.posicion > a.posicion ? b : a));
+}
+
+function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean {
   const actual = e.jugadores[e.turno]!;
   const { fase } = e;
 
@@ -280,8 +310,13 @@ function aplicar(e: Estado, accion: Accion): boolean {
       e.dado = azar(e, 6) + 1;
       actual.posicion = Math.min(actual.posicion + e.dado, META);
       if (actual.posicion === META) {
-        e.ganador = actual.id;
-        e.fase = { tipo: 'repartir', sorbos: SORBOS_FINAL, luego: 'final' };
+        actual.estrellas += 1;
+        if (esUltimaSubida(e)) {
+          e.ganador = elegirGanador(e, actual).id;
+          e.fase = { tipo: 'repartir', sorbos: SORBOS_FINAL, luego: 'final' };
+        } else {
+          e.fase = { tipo: 'repartir', sorbos: SORBOS_ESTRELLA, luego: 'siguiente' };
+        }
       } else {
         e.fase = faseDeCasilla(e, actual);
       }

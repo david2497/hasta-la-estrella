@@ -1,14 +1,20 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Ficha } from './piezas.tsx';
 import { crearSiglas, MAX_JUGADORES, MAX_NOMBRE, MIN_JUGADORES } from './reglas.ts';
-import { Tablero } from './Tablero.tsx';
+import type { Vista } from './vista.ts';
 
 export interface Participante {
   nombre: string;
   sinAlcohol: boolean;
 }
 
-export function Registro({ inicial, onEmpezar }: { inicial: Participante[]; onEmpezar: (grupo: Participante[]) => void }) {
+interface Props {
+  inicial: Participante[];
+  mostrar: (vista: Vista) => void;
+  onEmpezar: (grupo: Participante[]) => void;
+}
+
+export function Registro({ inicial, mostrar, onEmpezar }: Props) {
   const [grupo, setGrupo] = useState<Participante[]>(inicial);
   const [nombre, setNombre] = useState('');
   const [error, setError] = useState('');
@@ -43,15 +49,28 @@ export function Registro({ inicial, onEmpezar }: { inicial: Participante[]; onEm
   const siglas = crearSiglas(grupo.map((p) => p.nombre));
   const fichas = grupo.map((p, id) => ({ id, nombre: p.nombre, siglas: siglas[id]! }));
 
+  // Cada persona que se agrega aparece al pie del árbol.
+  useEffect(() => {
+    const letras = crearSiglas(grupo.map((p) => p.nombre));
+    mostrar({
+      jugadores: grupo.map((p, id) => ({ id, nombre: p.nombre, siglas: letras[id]! })),
+      posiciones: grupo.map(() => 0),
+      turno: null,
+      modo: 'portada',
+      dado: null,
+      girando: false,
+      grinch: false,
+    });
+  }, [grupo, mostrar]);
+
   return (
     <main className="mesa mesa-registro">
-      <Tablero jugadores={fichas} posiciones={fichas.map(() => 0)} />
       <div className="columna">
         <header className="portada">
           <h1>Hasta la estrella</h1>
-          <p>Tiren el dado, suban el árbol y repartan sorbos. Gana quien llegue primero a la punta.</p>
+          <p>Crucen el pueblo, suban el árbol y repartan sorbos. En una hora, gana quien junte más estrellas.</p>
         </header>
-        <section className="etiqueta" aria-labelledby="titulo-registro">
+        <div className="colgante"><section className="etiqueta" aria-labelledby="titulo-registro">
           <h2 id="titulo-registro">¿Quiénes juegan?</h2>
           <form className="agregar" onSubmit={agregar} noValidate>
             <label htmlFor="nombre">Nombre o apodo</label>
@@ -104,7 +123,7 @@ export function Registro({ inicial, onEmpezar }: { inicial: Participante[]; onEm
 
           <button type="button" className="principal" onClick={empezar}>Empezar a subir</button>
           <p className="nota">Quien juegue sin alcohol cumple un reto en vez de tomar.</p>
-        </section>
+        </section></div>
       </div>
     </main>
   );

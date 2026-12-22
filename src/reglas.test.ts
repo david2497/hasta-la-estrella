@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CATEGORIAS, DINAMICAS, type CategoriaId } from './contenido.ts';
-import { CASILLAS, crearPartida, crearSiglas, META, reducir, type Accion, type Carta, type Estado, type Fase } from './reglas.ts';
+import {
+  CASILLAS, CIUDAD, crearPartida, crearSiglas, DURACION, META, reducir, type Accion, type Carta, type Estado, type Fase,
+} from './reglas.ts';
 
 function partida(n = 3, cambios: Partial<Estado> = {}): Estado {
   const nombres = Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: false }));
@@ -19,7 +21,7 @@ function esFase<T extends Fase['tipo']>(e: Estado, tipo: T): Extract<Fase, { tip
   return e.fase as Extract<Fase, { tipo: T }>;
 }
 
-test('el tablero tiene 24 casillas y ninguna se repite seguida', () => {
+test('el tablero llega justo hasta la estrella y ninguna casilla se repite seguida', () => {
   assert.equal(CASILLAS.length, META - 1);
   CASILLAS.forEach((c, i) => assert.notEqual(c, CASILLAS[i + 1]));
 });
@@ -141,14 +143,50 @@ test('quien juega sin alcohol recibe retos en vez de sorbos', () => {
   assert.deepEqual(fin.jugadores.map((j) => [j.sorbos, j.retos]), [[0, 1], [1, 0]]);
 });
 
-test('llegar a la estrella termina la partida con una ronda final', () => {
-  let e = partida(2);
+/** A un paso de la estrella: cualquier tirada llega. */
+function enLaPunta(n: number, segundos: number, estrellas: number[] = []): Estado {
+  const e = partida(n, { segundos });
   e.jugadores[0]!.posicion = META - 1;
-  e = reducir(e, { tipo: 'tirar' });
+  e.jugadores.forEach((j, i) => { j.estrellas = estrellas[i] ?? 0; });
+  return e;
+}
+
+test('antes de la hora, quien llega gana una estrella, baja a la plaza y sigue jugando', () => {
+  let e = reducir(enLaPunta(2, DURACION - 1), { tipo: 'tirar' });
+  assert.deepEqual([e.jugadores[0]!.estrellas, e.jugadores[0]!.posicion, e.ganador], [1, META, null]);
+  assert.equal(esFase(e, 'repartir').sorbos, 2);
+  e = reducir(reducir(e, { tipo: 'repartir', cantidades: { 1: 2 } }), { tipo: 'continuar' });
+  esFase(e, 'tirar');
+  assert.deepEqual([e.turno, e.jugadores[0]!.posicion], [1, CIUDAD]);
+});
+
+test('cumplida la hora, quien llega cierra la partida con la ronda final', () => {
+  let e = reducir(enLaPunta(2, DURACION), { tipo: 'tirar' });
   assert.equal(e.ganador, 0);
-  e = reducir(e, { tipo: 'repartir', cantidades: { 1: 5 } });
-  e = reducir(e, { tipo: 'continuar' });
+  e = reducir(reducir(e, { tipo: 'repartir', cantidades: { 1: 5 } }), { tipo: 'continuar' });
   esFase(e, 'final');
+});
+
+test('gana quien tenga más estrellas y los empates los rompe quien cierra', () => {
+  const cerrar = (estrellas: number[], posiciones: number[] = []) => {
+    const e = enLaPunta(3, DURACION, estrellas);
+    posiciones.forEach((p, i) => { e.jugadores[i + 1]!.posicion = p; });
+    return reducir(e, { tipo: 'tirar' }).ganador;
+  };
+  assert.equal(cerrar([0, 2, 0]), 1);
+  assert.equal(cerrar([1, 2, 0]), 0);
+  assert.equal(cerrar([0, 2, 2], [5, 30]), 2);
+  assert.equal(cerrar([0, 2, 2], [30, 5]), 1);
+  assert.equal(cerrar([0, 2, 2], [15, 15]), 1);
+});
+
+test('el reloj suma sin tocar la fase y se detiene al final', () => {
+  const e = partida();
+  const despues = reducir(e, { tipo: 'reloj', segundos: 5 });
+  assert.equal(despues.segundos, 5);
+  assert.equal(despues.fase, e.fase);
+  const fin = partida(3, { fase: { tipo: 'final' } });
+  assert.equal(reducir(fin, { tipo: 'reloj', segundos: 5 }), fin);
 });
 
 test('las preguntas no se repiten hasta agotar la categoría', () => {
@@ -169,7 +207,7 @@ function jugarSola(n: number, semilla: number): Estado {
   const al = (max: number) => (s = (s * 48271) % 2147483647) % max;
   const categorias = (Object.keys(CATEGORIAS) as CategoriaId[]).filter((c) => CATEGORIAS[c].preguntas.length);
 
-  for (let paso = 0; paso < 5000; paso++) {
+  for (let paso = 0; paso < 9000; paso++) {
     const { fase, turno } = e;
     const otro = (turno + 1 + al(n - 1)) % n;
     let accion: Accion = { tipo: 'continuar' };
@@ -177,6 +215,7 @@ function jugarSola(n: number, semilla: number): Estado {
       case 'final': return e;
       case 'tirar': {
         const carta = e.jugadores[turno]!.cartas.find((c) => c === 'brindis' || c === 'intercambio' || (c === 'doble' && !e.doble));
+        if (!carta) e = reducir(e, { tipo: 'reloj', segundos: 48 });
         accion = carta ? { tipo: 'jugarCarta', carta, objetivo: otro } : { tipo: 'tirar' };
         break;
       }
@@ -198,18 +237,19 @@ function jugarSola(n: number, semilla: number): Estado {
   assert.fail('la partida no terminó');
 }
 
-test('200 partidas al azar por cada tamaño de grupo terminan y duran algo razonable', (t) => {
+test('60 partidas al azar por cada tamaño de grupo terminan con el reloj', (t) => {
   for (let n = 2; n <= 8; n++) {
     let turnos = 0;
     let sorbos = 0;
     let maximo = 0;
-    for (let s = 1; s <= 200; s++) {
+    for (let s = 1; s <= 60; s++) {
       const e = jugarSola(n, s * 7919);
       turnos += e.turnos;
       sorbos += e.jugadores.reduce((total, j) => total + j.sorbos, 0) / (n - 1);
       maximo = Math.max(maximo, ...e.jugadores.map((j) => j.sorbos));
     }
-    t.diagnostic(`${n} jugadores: ${(turnos / 200).toFixed(0)} turnos, ${(sorbos / 200).toFixed(1)} sorbos por persona, máximo ${maximo}`);
-    assert.ok(turnos / 200 > 2 * n && turnos / 200 < 20 * n);
+    t.diagnostic(`${n} jugadores: ${(turnos / 60).toFixed(0)} turnos, ${(sorbos / 60).toFixed(1)} sorbos por persona, máximo ${maximo}`);
+    // A 48 segundos por turno, la hora son 75 turnos y luego falta la última subida.
+    assert.ok(turnos / 60 >= 70 && turnos / 60 < 120);
   }
 });

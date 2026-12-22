@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { CATEGORIAS, DINAMICAS, IDEAS_REGLA, TIPOS_DINAMICA, type CategoriaId } from './contenido.ts';
-import { Ficha, sorbos, Titulo } from './piezas.tsx';
+import { estrellas, Ficha, sorbos, Titulo } from './piezas.tsx';
 import {
   CARTAS, MAX_REGLA, META, RULETA,
   type Accion, type Carta, type CartaDefensa, type Estado, type Fase, type Jugador,
@@ -144,7 +144,7 @@ function Responder({ estado, enviar, fase }: DeFase<'pregunta'>) {
       <>
         <Titulo key="resultado">{acierto ? '¡Correcto!' : 'No era esa'}</Titulo>
         <p className="enunciado">{texto}</p>
-        <p className="respuesta">{opciones[0]}</p>
+        <p className={acierto ? 'respuesta respuesta-bien' : 'respuesta respuesta-mal'}>{opciones[0]}</p>
         <button type="button" className="principal" onClick={() => enviar({ tipo: 'continuar' })}>
           {acierto ? `Repartir ${sorbos(fase.apuesta)}` : 'Aceptar el castigo'}
         </button>
@@ -173,7 +173,7 @@ function Girar({ estado, enviar, fase }: DeFase<'ruleta'>) {
       {lista && fase.resultado !== null
         ? <Titulo key="resultado">{RULETA[fase.resultado]!.texto}</Titulo>
         : <Titulo key="ruleta">{deTurno(estado).nombre} gira la ruleta</Titulo>}
-      <Ruleta resultado={fase.resultado} onLista={() => setLista(true)} />
+      <Ruleta resultado={fase.resultado} lista={lista} onLista={() => setLista(true)} />
       {fase.resultado === null && <button type="button" className="principal" onClick={() => enviar({ tipo: 'girar' })}>Girar</button>}
       {lista && <button type="button" className="principal" onClick={() => enviar({ tipo: 'continuar' })}>Continuar</button>}
     </>
@@ -185,7 +185,8 @@ function Regalo({ estado, enviar, fase }: DeFase<'regalo'>) {
   return (
     <>
       <Titulo>Regalo para {deTurno(estado).nombre}</Titulo>
-      <div className="carta">
+      <div className="caja" aria-hidden="true"><span className="caja-fondo" /><span className="caja-tapa" /></div>
+      <div className="carta carta-sale">
         <strong>{nombre}</strong>
         <p>{descripcion}</p>
       </div>
@@ -267,6 +268,7 @@ function Todos({ estado, enviar, fase }: DeFase<'todos'>) {
 
 function Repartir({ estado, enviar, fase }: DeFase<'repartir'>) {
   const actual = deTurno(estado);
+  const enEstrella = actual.posicion === META;
   const [cantidades, setCantidades] = useState<Record<number, number>>({});
   const faltan = fase.sorbos - Object.values(cantidades).reduce((total, n) => total + n, 0);
   // Con aria-disabled en vez de disabled, el botón conserva el foco del teclado al llegar al tope.
@@ -278,9 +280,15 @@ function Repartir({ estado, enviar, fase }: DeFase<'repartir'>) {
   return (
     <>
       <Titulo>
-        {fase.luego === 'final' ? `¡${actual.nombre} llegó a la estrella!` : `${actual.nombre} reparte ${sorbos(fase.sorbos)}`}
+        {enEstrella ? `¡${actual.nombre} llegó a la estrella!` : `${actual.nombre} reparte ${sorbos(fase.sorbos)}`}
       </Titulo>
-      {fase.luego === 'final' && <p>Reparte la última ronda: {sorbos(fase.sorbos)}.</p>}
+      {enEstrella && (
+        <p>
+          Ya tiene {estrellas(actual.estrellas)}. {fase.luego === 'final'
+            ? `Cierra la partida y reparte la última ronda: ${sorbos(fase.sorbos)}.`
+            : `Reparte ${sorbos(fase.sorbos)} y baja en trineo a la plaza.`}
+        </p>
+      )}
       {estado.doble && <p className="aviso">Cada sorbo vale doble.</p>}
       <ul className="reparto">
         {estado.jugadores.filter((j) => j.id !== actual.id).map((j) => {
@@ -303,10 +311,21 @@ function Repartir({ estado, enviar, fase }: DeFase<'repartir'>) {
   );
 }
 
+function Copas() {
+  return (
+    <svg className="copas" viewBox="-60 -34 120 66" aria-hidden="true">
+      <g className="copa copa-izquierda"><path d="M-40-24h26l-3 26a10 10 0 0 1-20 0ZM-27 12v14M-37 28h20" /></g>
+      <g className="copa copa-derecha"><path d="M14-24h26l-3 26a10 10 0 0 1-20 0ZM27 12v14M17 28h20" /></g>
+      <path className="chispas" d="M0-20v-10M-8-18l-6-8M8-18l6-8" />
+    </svg>
+  );
+}
+
 function Beber({ estado, enviar, fase }: DeFase<'beber'>) {
   return (
     <>
       <Titulo key={fase.tragos.map((t) => t.para).join()}>{fase.tragos.length === 0 ? 'Esta vez nadie toma' : '¡A tomar!'}</Titulo>
+      {fase.tragos.length > 0 && <Copas />}
       {fase.tragos.length > 0 && (
         <ul className="tragos">
           {fase.tragos.map((t) => {
@@ -345,18 +364,30 @@ function Beber({ estado, enviar, fase }: DeFase<'beber'>) {
 }
 
 function Final({ estado, onRevancha, onSalir }: Props) {
-  const orden = estado.jugadores.toSorted((a, b) => b.posicion - a.posicion || a.sorbos - b.sorbos);
+  const ganador = estado.jugadores[estado.ganador!]!;
+  const primero = (j: Jugador) => Number(j === ganador);
+  const orden = estado.jugadores.toSorted((a, b) => primero(b) - primero(a) || b.estrellas - a.estrellas || b.posicion - a.posicion);
+  const [, segundo] = orden;
+  const empate = segundo!.estrellas === ganador.estrellas;
   return (
     <>
-      <Titulo>Ganó {estado.jugadores[estado.ganador!]!.nombre}</Titulo>
+      <Titulo>Ganó {ganador.nombre}</Titulo>
+      {empate && (
+        <p>
+          Hubo empate a {estrellas(ganador.estrellas)}. {ganador.id === estado.turno
+            ? `Gana ${ganador.nombre} por cerrar la partida.`
+            : `Gana ${ganador.nombre} por ${segundo!.posicion === ganador.posicion ? 'orden de turno' : 'ir más arriba en el camino'}.`}
+        </p>
+      )}
       <table>
         <thead>
-          <tr><th scope="col">Jugador</th><th scope="col">Tomó</th><th scope="col">Repartió</th><th scope="col">Retos</th></tr>
+          <tr><th scope="col">Jugador</th><th scope="col">Estrellas</th><th scope="col">Tomó</th><th scope="col">Repartió</th><th scope="col">Retos</th></tr>
         </thead>
         <tbody>
           {orden.map((j) => (
             <tr key={j.id}>
               <th scope="row"><Ficha jugador={j} /> {j.nombre}</th>
+              <td>{j.estrellas}</td>
               <td>{j.sorbos}</td>
               <td>{j.repartidos}</td>
               <td>{j.retos}</td>

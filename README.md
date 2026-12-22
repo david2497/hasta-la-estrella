@@ -2,12 +2,18 @@
 
 Juego de tablero navideño para 2 a 8 personas en una sola pantalla (TV, laptop o celular). Nada sale del navegador: no hay servidor, cuentas ni base de datos.
 
+El camino cruza un pueblo y sube por el árbol. Cada llegada a la punta da una estrella y se vuelve a subir; a la hora de juego empieza la última subida y gana quien tenga más estrellas. Está pensado para 5 o 6 personas: con 2 o 3 a cada quien le tocan bastantes más sorbos. La duración y el tamaño del tablero están al inicio de [src/reglas.ts](src/reglas.ts).
+
 ## Jugar en esta computadora
 
 ```powershell
 npm install
 npm run dev
 ```
+
+## El tablero en 3D
+
+El árbol se dibuja con [Three.js](https://threejs.org) y todas las figuras están hechas con código, en [src/escena](src/escena). La calidad baja sola si el equipo no alcanza. Si el dispositivo no soporta 3D, o alguien pulsa «Ver en 2D», se usa el tablero plano. «Pausar» detiene la nieve y las luces, y el movimiento reducido del sistema se respeta desde el inicio.
 
 ## Agregar sus propias preguntas
 

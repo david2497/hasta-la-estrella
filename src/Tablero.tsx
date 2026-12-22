@@ -1,12 +1,18 @@
-import { CASILLAS, META, type Jugador } from './reglas.ts';
-import { COLORES_FICHA, DibujoCasilla, TIPOS_CASILLA } from './piezas.tsx';
+import { COLORES_CASILLA, COLORES_FICHA } from './dibujos.ts';
+import { DibujoCasilla, TIPOS_CASILLA } from './piezas.tsx';
+import { CASILLAS, CIUDAD, META } from './reglas.ts';
+import type { Vista } from './vista.ts';
 
 const CENTRO = 300;
 const SEPARACION = 84;
 /** Esferas por fila, desde la base del árbol. La guirnalda sube en zigzag. */
 const FILAS = [6, 5, 4, 4, 3, 2];
 
-const PUNTOS: { x: number; y: number }[] = [{ x: 100, y: 672 }];
+/** La calle cruza el pueblo en dos filas, de ida y vuelta, y termina en la plaza bajo el árbol. */
+const PUNTOS: { x: number; y: number }[] = [{ x: 60, y: 928 }];
+for (let i = 0; i < CIUDAD; i++) {
+  PUNTOS.push(i < 8 ? { x: 55 + i * 70, y: 850 } : { x: 545 - (i - 8) * 70, y: 760 });
+}
 FILAS.forEach((cantidad, fila) => {
   for (let i = 0; i < cantidad; i++) {
     const columna = fila % 2 === 0 ? i : cantidad - 1 - i;
@@ -21,7 +27,10 @@ function ramas(cima: number, base: number, mitad: number, ondas: number): string
   return `M${CENTRO} ${cima}L${CENTRO + mitad} ${base}${borde}Z`;
 }
 
-const GUIRNALDA = PUNTOS.slice(1)
+const CALLE = PUNTOS.slice(1, CIUDAD + 1).map(({ x, y }, i) => `${i ? 'L' : 'M'}${x} ${y}`).join('');
+const CASAS = [[70, '#c8465a'], [160, '#3f7fa8'], [440, '#d98a3d'], [530, '#7a5aa8']] as const;
+
+const GUIRNALDA = PUNTOS.slice(CIUDAD + 1)
   .map(({ x, y }, i, puntos) => {
     if (i === 0) return `M${x} ${y}`;
     const previo = puntos[i - 1]!;
@@ -46,39 +55,46 @@ function lugarFicha(posicion: number, orden: number) {
   return { x: x + Math.cos(angulo) * 27, y: y + Math.sin(angulo) * 27 };
 }
 
-export function describirLugar(posicion: number): string {
+function describirLugar(posicion: number): string {
   if (posicion === 0) return 'en la salida';
   if (posicion === META) return 'en la estrella';
-  return `en la casilla ${posicion}, ${TIPOS_CASILLA[CASILLAS[posicion - 1]!].nombre.toLowerCase()}`;
+  return `en la casilla ${posicion}, ${posicion <= CIUDAD ? 'en la ciudad' : 'en el árbol'}, ${TIPOS_CASILLA[CASILLAS[posicion - 1]!].nombre.toLowerCase()}`;
 }
 
-interface Props {
-  jugadores: Pick<Jugador, 'id' | 'nombre' | 'siglas'>[];
-  posiciones: number[];
-  turno?: number;
-}
-
-export function Tablero({ jugadores, posiciones, turno }: Props) {
-  const casillaActual = turno === undefined ? undefined : posiciones[turno];
+export function describirTablero({ jugadores, posiciones }: Pick<Vista, 'jugadores' | 'posiciones'>): string {
   const detalle = jugadores.map((j, i) => `${j.nombre} ${describirLugar(posiciones[i]!)}`).join('; ');
+  return `Tablero de ${CASILLAS.length} casillas que cruza una ciudad nevada y sube por un árbol de Navidad hasta la estrella. ${detalle}`;
+}
+
+/** Versión plana del tablero, para dispositivos sin 3D o a petición. */
+export function Tablero({ jugadores, posiciones, turno }: Pick<Vista, 'jugadores' | 'posiciones' | 'turno'>) {
+  const casillaActual = turno === null ? undefined : posiciones[turno];
 
   return (
-    <svg className="tablero" viewBox="0 0 600 700" role="img" aria-label={`Tablero en forma de árbol de Navidad, 24 casillas hasta la estrella. ${detalle}`}>
-      <ellipse className="nieve" cx="300" cy="684" rx="292" ry="46" />
+    <svg className="tablero" viewBox="0 0 600 970" role="img" aria-label={describirTablero({ jugadores, posiciones })}>
+      <rect className="nieve" x="4" y="690" width="592" height="276" rx="46" />
+      {CASAS.map(([x, color]) => (
+        <g key={x} transform={`translate(${x} 700)`}>
+          <path d="M-32-46V0H32V-46Z" fill={color} />
+          <path className="techo" d="M-42-42 0-78 42-42Z" />
+          <path className="ventana" d="M-20-34h13v13h-13ZM7-34h13v13H7Z" />
+        </g>
+      ))}
+      <path className="calle" d={CALLE} />
       <rect className="tronco" x="268" y="600" width="64" height="72" rx="6" />
       <path className="ramas-bajas" d={ramas(150, 604, 288, 8)} />
       <path className="ramas-medias" d={ramas(80, 424, 238, 6)} />
       <path className="ramas-altas" d={ramas(46, 254, 164, 4)} />
       <path className="guirnalda" d={GUIRNALDA} />
-      <text className="salida" x="480" y="679">Salida</text>
+      <text className="salida" x="480" y="936">Salida</text>
 
       {CASILLAS.map((tipo, i) => {
         const { x, y } = PUNTOS[i + 1]!;
         return (
           <g key={i} transform={`translate(${x} ${y})`}>
             {casillaActual === i + 1 && <circle className="halo" r="35" />}
-            <rect className="gancho" x="-6" y="-35" width="12" height="9" rx="2" />
-            <circle r="28" fill={TIPOS_CASILLA[tipo].color} />
+            {i >= CIUDAD && <rect className="gancho" x="-6" y="-35" width="12" height="9" rx="2" />}
+            <circle r="28" fill={COLORES_CASILLA[tipo]} />
             <DibujoCasilla tipo={tipo} />
           </g>
         );
