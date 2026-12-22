@@ -1,0 +1,426 @@
+:root {
+  --papel: #b0122f;
+  --papel-franja: #a50f2b;
+  --papel-hondo: #7d0a22;
+  --pino: #0b4f3b;
+  --oro: #ffc83d;
+  --etiqueta: #ffe4e9;
+  --blanco: #fffafa;
+  --tinta: #360a1b;
+  --letrero: 'Chango', 'Arial Black', sans-serif;
+
+  color-scheme: light;
+  color: var(--blanco);
+  background: var(--papel);
+  /* Crece en la TV; depende también del alto para que la partida quepa sin desplazarse. */
+  font: 450 clamp(1rem, 0.5rem + min(0.8vw, 1.4vh), 1.8rem) / 1.4 'Bricolage Grotesque Variable', system-ui, sans-serif;
+}
+
+*, ::before, ::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: repeating-linear-gradient(115deg, var(--papel) 0 5rem, var(--papel-franja) 5rem 10rem);
+  min-height: 100dvh;
+}
+
+h1, h2, h3, p, ul, ol, fieldset { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+fieldset { border: 0; min-width: 0; }
+h1, h2 { font-family: var(--letrero); font-weight: 400; line-height: 1.1; text-wrap: balance; }
+p { text-wrap: pretty; }
+
+:focus-visible { outline: 0.2rem solid var(--tinta); outline-offset: 0.15rem; }
+/* El título recibe el foco por código; no es un control, no necesita anillo. */
+h2:focus, dialog h1:focus { outline: none; }
+
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Mesa: el árbol y la columna de juego */
+
+.mesa {
+  display: grid;
+  gap: 1rem;
+  padding: 0.75rem;
+  max-width: 38rem;
+  margin-inline: auto;
+}
+
+.columna { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+
+.tablero { display: block; width: 100%; max-height: 54dvh; }
+
+@media (min-width: 56rem) {
+  .mesa {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    max-width: 92rem;
+    min-height: 100dvh;
+    gap: 2rem;
+    padding: 1rem 2rem;
+    align-items: start;
+  }
+  .tablero { position: sticky; top: 1rem; height: calc(100dvh - 2rem); max-height: none; }
+}
+
+/* Árbol */
+
+.nieve { fill: var(--blanco); }
+.tronco { fill: #6b3a1f; }
+.ramas-bajas { fill: #083c2d; }
+.ramas-medias { fill: var(--pino); }
+.ramas-altas { fill: #0f634b; }
+.guirnalda { fill: none; stroke: var(--oro); stroke-width: 5; stroke-linecap: round; }
+.gancho { fill: var(--oro); }
+.halo { fill: none; stroke: var(--blanco); stroke-width: 5; }
+.estrella { fill: var(--oro); stroke: #fff0c2; stroke-width: 5; stroke-linejoin: round; }
+.salida { fill: var(--tinta); font: 400 20px var(--letrero); }
+.dibujo-linea { fill: none; stroke: #fff; stroke-width: 3.2; stroke-linecap: round; stroke-linejoin: round; }
+.dibujo-letra { fill: #fff; font: 400 31px var(--letrero); }
+
+.peon {
+  circle { stroke: var(--tinta); stroke-width: 3.5; }
+  text { fill: var(--tinta); font: 750 14px 'Bricolage Grotesque Variable', sans-serif; }
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform 0.24s ease-in-out;
+  }
+}
+
+/* Etiqueta de regalo: donde pasa todo */
+
+.etiqueta {
+  --corte: 2.2rem;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 2.4rem 1.4rem 1.2rem;
+  color: var(--tinta);
+  background: var(--etiqueta);
+  clip-path: polygon(var(--corte) 0, calc(100% - var(--corte)) 0, 100% var(--corte), 100% 100%, 0 100%, 0 var(--corte));
+
+  &::before {
+    content: '';
+    position: absolute;
+    top: 0.55rem;
+    left: 50%;
+    width: 1.3rem;
+    height: 1.3rem;
+    translate: -50%;
+    border-radius: 50%;
+    background: var(--papel);
+    border: 0.25rem solid var(--oro);
+  }
+
+  h2 { font-size: 1.65rem; }
+  h3 { font-size: 1rem; font-weight: 700; }
+}
+
+.enunciado { font-size: 1.3rem; font-weight: 600; line-height: 1.25; }
+.respuesta { font: 400 1.5rem/1.15 var(--letrero); color: var(--pino); }
+.aviso { font-weight: 700; color: #8f0d26; }
+.nota { font-size: 0.9rem; }
+.error { color: #8f0d26; font-weight: 600; font-size: 0.9rem; }
+/* Vacíos no ocupan lugar, pero siguen en el árbol de accesibilidad para que se anuncien al llenarse. */
+.error:empty, .aviso-regla:empty { position: absolute; }
+
+/* Botones */
+
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+
+.principal, .secundario, .opcion {
+  min-height: 3rem;
+  padding: 0.55rem 1.1rem;
+  border-radius: 0.5rem;
+  font-weight: 650;
+}
+.principal {
+  border: 0;
+  color: var(--blanco);
+  background: var(--pino);
+  font-size: 1.15rem;
+  &:hover { background: #083c2d; }
+  &:disabled { background: #efc3cc; color: var(--tinta); cursor: default; }
+}
+.secundario {
+  border: 0.13rem solid var(--tinta);
+  background: transparent;
+  &:hover { background: #ffd0d8; }
+}
+
+.opciones { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr)); gap: 0.5rem; }
+.opcion {
+  border: 0.13rem solid var(--tinta);
+  background: var(--blanco);
+  text-align: start;
+  overflow-wrap: anywhere;
+  &:hover { background: #ffd0d8; }
+  &[aria-pressed='true'] { background: var(--tinta); color: var(--blanco); }
+}
+.opcion-jugador { display: flex; align-items: center; gap: 0.4rem; padding-inline: 0.5rem; }
+
+.fila { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.fila > .principal { flex: 1 1 auto; }
+
+.ficha {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  border: 0.15rem solid var(--tinta);
+  border-radius: 50%;
+  color: var(--tinta);
+  font-size: 0.85rem;
+  font-weight: 750;
+  line-height: 1;
+}
+
+/* Registro */
+
+.portada {
+  h1 { font-size: clamp(1.9rem, 1.2rem + 1.6vw, 2.6rem); color: var(--oro); }
+  p { margin-top: 0.5rem; max-width: 34ch; font-size: 1.15rem; }
+}
+@media (max-width: 55.99rem) {
+  .mesa-registro {
+    .columna { order: -1; }
+  }
+}
+
+.agregar { display: grid; gap: 0.4rem; }
+.agregar label { font-weight: 650; }
+.agregar .fila { flex-wrap: wrap; }
+input[type='text'] {
+  flex: 1 1 10rem;
+  width: 100%;
+  min-width: 0;
+  min-height: 3rem;
+  padding: 0.4rem 0.8rem;
+  border: 0.13rem solid var(--tinta);
+  border-radius: 0.5rem;
+  color: var(--tinta);
+  background: #fff;
+  font: inherit;
+  &[aria-invalid='true'] { border-color: #8f0d26; box-shadow: 0 0 0 0.13rem #8f0d26; }
+}
+
+.grupo li, .reparto li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3rem;
+}
+.grupo-nombre { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+.casilla { display: flex; align-items: center; gap: 0.4rem; min-height: 3rem; font-size: 0.9rem; cursor: pointer; }
+.casilla input { width: 1.25rem; height: 1.25rem; accent-color: var(--pino); }
+.quitar {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: none;
+  &:hover { background: #ffd0d8; }
+  svg { width: 1.1rem; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+}
+
+/* Partida */
+
+.barra {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  h1 { flex: 1; font-size: 1.1rem; color: var(--oro); }
+  button {
+    min-height: 2.75rem;
+    padding: 0 0.7rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: none;
+    font-size: 0.9rem;
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+    &:hover { background: var(--papel-hondo); }
+  }
+}
+.barra, .marcador, .regla { :focus-visible { outline-color: var(--blanco); } }
+
+.regla {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  color: var(--tinta);
+  background: var(--oro);
+  p { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  button {
+    flex: none;
+    min-height: 2.75rem;
+    padding: 0 0.9rem;
+    border: 0;
+    border-radius: 0.5rem;
+    color: var(--blanco);
+    background: var(--tinta);
+    font-weight: 650;
+  }
+  :focus-visible { outline-color: var(--tinta); }
+}
+.aviso-regla { font-weight: 650; }
+
+.tirada { display: grid; justify-items: center; gap: 1rem; padding-block: 1rem; text-align: center; }
+.dado {
+  width: 8rem;
+  rect { fill: #fff; stroke: var(--tinta); stroke-width: 5; }
+  circle { fill: var(--papel); }
+}
+.dado-girando {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: rodar 0.9s cubic-bezier(0.2, 0.7, 0.3, 1);
+  }
+}
+@keyframes rodar {
+  from { transform: translateY(-2rem) rotate(-300deg); }
+  60% { transform: translateY(0) rotate(12deg); }
+  to { transform: none; }
+}
+
+.apuesta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  legend { padding: 0; margin-bottom: 0.4rem; font-weight: 700; }
+  label { position: relative; cursor: pointer; }
+  input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  span {
+    display: grid;
+    place-items: center;
+    width: 3.4rem;
+    height: 3.4rem;
+    border: 0.13rem solid var(--tinta);
+    border-radius: 50%;
+    background: var(--blanco);
+    font: 400 1.35rem var(--letrero);
+  }
+  input:checked + span { background: var(--tinta); color: var(--oro); }
+  input:focus-visible + span { outline: 0.2rem solid var(--tinta); outline-offset: 0.15rem; }
+}
+
+.mano {
+  display: grid;
+  gap: 0.3rem;
+  ul { display: grid; gap: 0.4rem; }
+  li { display: flex; align-items: center; gap: 0.75rem; padding: 0.5rem 0.75rem; background: var(--blanco); border-left: 0.35rem solid #1b6ca8; }
+  li > div { flex: 1; }
+  p { font-size: 0.9rem; line-height: 1.3; }
+}
+.carta {
+  padding: 1.1rem 1.2rem;
+  color: #fff;
+  background: #1b6ca8;
+  strong { font: 400 1.6rem/1.15 var(--letrero); }
+  p { margin-top: 0.3rem; font-size: 1.1rem; }
+}
+
+.ruleta {
+  width: min(100%, 19rem);
+  max-height: 38dvh;
+  align-self: center;
+  path { stroke: var(--tinta); stroke-width: 2.5; stroke-linejoin: round; }
+  circle { fill: var(--tinta); }
+  text { fill: var(--tinta); font: 700 14px 'Bricolage Grotesque Variable', sans-serif; }
+  .ruleta-aguja { fill: var(--papel); }
+}
+.ruleta-disco {
+  @media (prefers-reduced-motion: no-preference) {
+    transition: transform 3.2s cubic-bezier(0.12, 0.7, 0.1, 1);
+  }
+}
+
+.reparto {
+  output { min-width: 1.6rem; text-align: center; font-size: 1.4rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+}
+.paso {
+  width: 3rem;
+  height: 3rem;
+  border: 0.13rem solid var(--tinta);
+  border-radius: 50%;
+  background: var(--blanco);
+  font-size: 1.4rem;
+  font-weight: 700;
+  line-height: 1;
+  &:hover { background: #ffd0d8; }
+  &[aria-disabled='true'] { opacity: 0.35; cursor: default; }
+}
+
+.tragos {
+  display: grid;
+  gap: 0.4rem;
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; padding: 0.4rem 0.75rem; background: var(--blanco); }
+  p { flex: 1 1 8rem; display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 0.75rem; }
+  span:not(.ficha) { font-weight: 700; color: #8f0d26; }
+}
+
+.marcador {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.2rem), 1fr));
+  gap: 0.35rem;
+  li {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 0.6rem;
+    padding: 0.3rem 0.5rem;
+    background: var(--papel-hondo);
+    line-height: 1.2;
+  }
+  li[aria-current] { box-shadow: inset 0 0 0 0.15rem var(--oro); }
+  .ficha { grid-row: span 2; }
+}
+.marcador-nombre { font-weight: 650; overflow-wrap: anywhere; }
+.marcador-datos { font-size: 0.85rem; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 0.4rem 0.3rem; text-align: center; font-variant-numeric: tabular-nums; }
+th:first-child { text-align: start; }
+thead th { font-size: 0.9rem; }
+tbody th { font-weight: 650; }
+tbody tr { border-top: 0.1rem solid var(--tinta); }
+
+/* Con pantalla ancha y grupos grandes, el botón principal debe quedar a la vista. */
+@media (min-width: 56rem) {
+  .reparto li { min-height: 2.7rem; }
+  .reparto .paso { width: 2.5rem; height: 2.5rem; }
+  .tragos:has(li:nth-child(6)) { grid-template-columns: 1fr 1fr; }
+}
+
+/* Diálogos */
+
+dialog {
+  width: min(100% - 2rem, 36rem);
+  max-height: calc(100dvh - 2rem);
+  padding: 1.2rem;
+  border: 0;
+  border-top: 0.6rem solid var(--oro);
+  color: var(--tinta);
+  background: var(--etiqueta);
+  h1 { font-size: 1.6rem; }
+  h2 { font-size: 1.15rem; }
+}
+dialog[open] { display: grid; gap: 0.9rem; }
+dialog:modal { overscroll-behavior: contain; }
+dialog::backdrop { background: rgb(54 10 27 / 0.7); overflow: hidden; overscroll-behavior: contain; }
+
+.ayuda {
+  display: grid;
+  gap: 0.5rem;
+  li { display: flex; align-items: center; gap: 0.75rem; }
+}
+.icono-casilla { flex: none; width: 2.6rem; }

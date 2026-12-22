@@ -1,0 +1,414 @@
+import { CATEGORIAS, DINAMICAS, RETOS_SIN_ALCOHOL, type CategoriaId } from './contenido.ts';
+
+export const META = 25;
+export const MAX_CARTAS = 3;
+export const MIN_JUGADORES = 2;
+export const MAX_JUGADORES = 8;
+export const MAX_NOMBRE = 12;
+export const MAX_REGLA = 80;
+export const SORBOS_FINAL = 5;
+
+export type TipoCasilla = 'pregunta' | 'ruleta' | 'regalo' | 'grinch' | 'todos';
+
+/** Casillas 1 a 24, en orden. La 0 es la salida y la 25 es la estrella. */
+export const CASILLAS: readonly TipoCasilla[] = [
+  'pregunta', 'regalo', 'todos', 'pregunta', 'ruleta', 'grinch',
+  'pregunta', 'regalo', 'ruleta', 'pregunta', 'todos', 'pregunta',
+  'regalo', 'ruleta', 'grinch', 'pregunta', 'todos', 'ruleta',
+  'pregunta', 'regalo', 'todos', 'pregunta', 'ruleta', 'grinch',
+];
+
+export type Carta = 'intercambio' | 'brindis' | 'doble' | 'escudo' | 'espejo';
+export type CartaDefensa = Extract<Carta, 'escudo' | 'espejo'>;
+
+export const CARTAS: Record<Carta, { nombre: string; descripcion: string; defensa: boolean }> = {
+  intercambio: { nombre: 'Intercambio', descripcion: 'Cambia de lugar con otra persona.', defensa: false },
+  brindis: { nombre: 'Va por ti', descripcion: 'Manda 2 sorbos a quien quieras.', defensa: false },
+  doble: { nombre: 'Tragos dobles', descripcion: 'Todo lo que se tome en este turno vale doble, incluso lo tuyo.', defensa: false },
+  escudo: { nombre: 'Escudo', descripcion: 'Te salva cuando te toque tomar.', defensa: true },
+  espejo: { nombre: 'Espejo', descripcion: 'Devuelve los sorbos a quien te los mandó.', defensa: true },
+};
+const NOMBRES_CARTAS = Object.keys(CARTAS) as Carta[];
+
+type EfectoRuleta = 'tomas' | 'repartes' | 'todos' | 'retrocedes' | 'salvas' | 'avanzas' | 'vecinos' | 'carta';
+
+export const RULETA: readonly { corto: string; texto: string; efecto: EfectoRuleta }[] = [
+  { corto: 'Tomas 2', texto: 'Tomas 2 sorbos', efecto: 'tomas' },
+  { corto: 'Avanzas 2', texto: 'Avanzas 2 casillas', efecto: 'avanzas' },
+  { corto: 'Todos', texto: 'Todos toman 1 sorbo', efecto: 'todos' },
+  { corto: 'Repartes 3', texto: 'Repartes 3 sorbos', efecto: 'repartes' },
+  { corto: 'Atrás 3', texto: 'Retrocedes 3 casillas', efecto: 'retrocedes' },
+  { corto: 'Carta', texto: 'Ganas una carta', efecto: 'carta' },
+  { corto: 'Vecinos', texto: 'Tus vecinos de turno toman 2 sorbos', efecto: 'vecinos' },
+  { corto: 'Te salvas', texto: 'Te salvas, no pasa nada', efecto: 'salvas' },
+];
+
+export interface Jugador {
+  id: number;
+  nombre: string;
+  /** Dos letras para la ficha, distintas en todo el grupo. */
+  siglas: string;
+  sinAlcohol: boolean;
+  posicion: number;
+  cartas: Carta[];
+  sorbos: number;
+  retos: number;
+  repartidos: number;
+}
+
+export interface Trago {
+  id: number;
+  para: number;
+  sorbos: number;
+  /** Quién lo mandó; null si salió del azar o de fallar. Solo se refleja lo que alguien mandó. */
+  de: number | null;
+  /** Reto que lo reemplaza si la persona juega sin alcohol. */
+  reto: string | null;
+}
+
+type Luego = 'tirar' | 'siguiente' | 'final';
+
+export type Fase =
+  | { tipo: 'tirar' }
+  | { tipo: 'categoria' }
+  | { tipo: 'pregunta'; categoria: CategoriaId; indice: number; opciones: number[]; apuesta: number; elegida: number | null }
+  | { tipo: 'ruleta'; resultado: number | null }
+  | { tipo: 'regalo'; carta: Carta }
+  | { tipo: 'grinch' }
+  | { tipo: 'todos'; indice: number }
+  | { tipo: 'repartir'; sorbos: number; luego: Luego }
+  | { tipo: 'beber'; tragos: Trago[]; luego: Luego }
+  | { tipo: 'final' };
+
+export interface Estado {
+  jugadores: Jugador[];
+  turno: number;
+  turnos: number;
+  dado: number | null;
+  fase: Fase;
+  doble: boolean;
+  regla: { texto: string; autor: number } | null;
+  ganador: number | null;
+  usadas: Record<string, number[]>;
+  semilla: number;
+}
+
+export type Accion =
+  | { tipo: 'tirar' }
+  | { tipo: 'jugarCarta'; carta: Carta; objetivo?: number }
+  | { tipo: 'elegirCategoria'; categoria: CategoriaId; apuesta: number }
+  | { tipo: 'responder'; opcion: number }
+  | { tipo: 'girar' }
+  | { tipo: 'ponerRegla'; texto: string }
+  | { tipo: 'romperRegla'; jugador: number }
+  | { tipo: 'quienesToman'; jugadores: number[] }
+  | { tipo: 'repartir'; cantidades: Record<number, number> }
+  | { tipo: 'defender'; trago: number; carta: CartaDefensa }
+  | { tipo: 'continuar' };
+
+/** Dos letras por nombre. Si chocan (Marta y Maximiliano), prueba con las letras siguientes. */
+export function crearSiglas(nombres: string[]): string[] {
+  const usadas = new Set<string>();
+  return nombres.map((nombre, i) => {
+    const [primera = '', ...resto] = nombre.replaceAll(' ', '');
+    const opciones = [...(resto.length ? resto : ['']), String(i + 1)].map((letra) => primera + letra);
+    const siglas = opciones.find((o) => !usadas.has(o.toLowerCase())) ?? primera + (i + 1);
+    usadas.add(siglas.toLowerCase());
+    return siglas;
+  });
+}
+
+export function crearPartida(jugadores: { nombre: string; sinAlcohol: boolean }[], semilla: number): Estado {
+  if (jugadores.length < MIN_JUGADORES || jugadores.length > MAX_JUGADORES) {
+    throw new RangeError(`Se necesitan entre ${MIN_JUGADORES} y ${MAX_JUGADORES} jugadores`);
+  }
+  const siglas = crearSiglas(jugadores.map((j) => j.nombre));
+  return {
+    jugadores: jugadores.map((j, id) => ({
+      ...j, id, siglas: siglas[id]!, posicion: 0, cartas: [], sorbos: 0, retos: 0, repartidos: 0,
+    })),
+    turno: 0,
+    turnos: 0,
+    dado: null,
+    fase: { tipo: 'tirar' },
+    doble: false,
+    regla: null,
+    ganador: null,
+    usadas: {},
+    semilla,
+  };
+}
+
+/**
+ * Entero entre 0 y n - 1 (mulberry32). La semilla vive en el estado para que
+ * `reducir` sea pura: mismo estado y misma acción dan siempre el mismo resultado.
+ */
+function azar(e: Estado, n: number): number {
+  e.semilla = (e.semilla + 0x6d2b79f5) | 0;
+  let t = Math.imul(e.semilla ^ (e.semilla >>> 15), 1 | e.semilla);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
+}
+
+/** Saca un índice sin repetir hasta agotar la lista. */
+function sacar(e: Estado, clave: string, total: number): number {
+  let usadas = e.usadas[clave] ?? [];
+  if (usadas.length >= total) usadas = [];
+  const libres = Array.from({ length: total }, (_, i) => i).filter((i) => !usadas.includes(i));
+  const elegido = libres[azar(e, libres.length)]!;
+  e.usadas[clave] = [...usadas, elegido];
+  return elegido;
+}
+
+function barajar(e: Estado, n: number): number[] {
+  const lista = Array.from({ length: n }, (_, i) => i);
+  for (let i = n - 1; i > 0; i--) {
+    const j = azar(e, i + 1);
+    [lista[i], lista[j]] = [lista[j]!, lista[i]!];
+  }
+  return lista;
+}
+
+function retoPara(e: Estado, id: number): string | null {
+  if (!e.jugadores[id]!.sinAlcohol) return null;
+  return RETOS_SIN_ALCOHOL[sacar(e, 'sinAlcohol', RETOS_SIN_ALCOHOL.length)]!;
+}
+
+function beber(e: Estado, tragos: { para: number; sorbos: number; de?: number }[], luego: Luego = 'siguiente'): Fase {
+  return {
+    tipo: 'beber',
+    luego,
+    tragos: tragos.map((t, id) => ({
+      id,
+      para: t.para,
+      sorbos: t.sorbos * (e.doble ? 2 : 1),
+      de: t.de ?? null,
+      reto: retoPara(e, t.para),
+    })),
+  };
+}
+
+function pasarA(e: Estado, luego: Luego): void {
+  if (luego !== 'siguiente') {
+    e.fase = { tipo: luego };
+    return;
+  }
+  e.turno = (e.turno + 1) % e.jugadores.length;
+  e.turnos += 1;
+  e.dado = null;
+  e.doble = false;
+  if (e.regla?.autor === e.turno) e.regla = null;
+  e.fase = { tipo: 'tirar' };
+}
+
+/** Con la mano llena, el regalo se convierte en sorbos para repartir. */
+function darCarta(e: Estado, jugador: Jugador): Fase {
+  if (jugador.cartas.length >= MAX_CARTAS) return { tipo: 'repartir', sorbos: 2, luego: 'siguiente' };
+  const carta = NOMBRES_CARTAS[azar(e, NOMBRES_CARTAS.length)]!;
+  jugador.cartas.push(carta);
+  return { tipo: 'regalo', carta };
+}
+
+function faseDeCasilla(e: Estado, jugador: Jugador): Fase {
+  switch (CASILLAS[jugador.posicion - 1]!) {
+    case 'pregunta': return { tipo: 'categoria' };
+    case 'ruleta': return { tipo: 'ruleta', resultado: null };
+    case 'regalo': return darCarta(e, jugador);
+    case 'grinch': return { tipo: 'grinch' };
+    case 'todos': return { tipo: 'todos', indice: sacar(e, 'dinamicas', DINAMICAS.length) };
+  }
+}
+
+function aplicarRuleta(e: Estado, jugador: Jugador, efecto: EfectoRuleta): void {
+  const n = e.jugadores.length;
+  switch (efecto) {
+    case 'tomas':
+      e.fase = beber(e, [{ para: jugador.id, sorbos: 2 }]);
+      return;
+    case 'todos':
+      e.fase = beber(e, e.jugadores.map((j) => ({ para: j.id, sorbos: 1 })));
+      return;
+    case 'vecinos': {
+      const vecinos = new Set([(jugador.id + n - 1) % n, (jugador.id + 1) % n]);
+      e.fase = beber(e, [...vecinos].map((para) => ({ para, sorbos: 2 })));
+      return;
+    }
+    case 'repartes':
+      e.fase = { tipo: 'repartir', sorbos: 3, luego: 'siguiente' };
+      return;
+    case 'carta':
+      e.fase = darCarta(e, jugador);
+      return;
+    case 'avanzas':
+      // A la estrella solo se llega con el dado.
+      jugador.posicion = Math.min(jugador.posicion + 2, META - 1);
+      break;
+    case 'retrocedes':
+      jugador.posicion = Math.max(jugador.posicion - 3, 0);
+      break;
+    case 'salvas':
+      break;
+  }
+  pasarA(e, 'siguiente');
+}
+
+function quitarCarta(jugador: Jugador, carta: Carta): boolean {
+  const i = jugador.cartas.indexOf(carta);
+  if (i === -1) return false;
+  jugador.cartas.splice(i, 1);
+  return true;
+}
+
+function anotar(jugador: Jugador, sorbos: number): void {
+  if (jugador.sinAlcohol) jugador.retos += 1;
+  else jugador.sorbos += sorbos;
+}
+
+/** Aplica una acción. Si no es válida en la fase actual (p. ej. un doble clic), devuelve el mismo estado. */
+export function reducir(estado: Estado, accion: Accion): Estado {
+  const e = structuredClone(estado);
+  return aplicar(e, accion) ? e : estado;
+}
+
+function aplicar(e: Estado, accion: Accion): boolean {
+  const actual = e.jugadores[e.turno]!;
+  const { fase } = e;
+
+  switch (accion.tipo) {
+    case 'tirar': {
+      if (fase.tipo !== 'tirar') return false;
+      e.dado = azar(e, 6) + 1;
+      actual.posicion = Math.min(actual.posicion + e.dado, META);
+      if (actual.posicion === META) {
+        e.ganador = actual.id;
+        e.fase = { tipo: 'repartir', sorbos: SORBOS_FINAL, luego: 'final' };
+      } else {
+        e.fase = faseDeCasilla(e, actual);
+      }
+      return true;
+    }
+
+    case 'jugarCarta': {
+      if (fase.tipo !== 'tirar' || CARTAS[accion.carta].defensa) return false;
+      if (accion.carta === 'doble') {
+        if (e.doble || !quitarCarta(actual, 'doble')) return false;
+        e.doble = true;
+        return true;
+      }
+      const objetivo = accion.objetivo === undefined ? undefined : e.jugadores[accion.objetivo];
+      if (!objetivo || objetivo.id === actual.id || !quitarCarta(actual, accion.carta)) return false;
+      if (accion.carta === 'intercambio') {
+        [actual.posicion, objetivo.posicion] = [objetivo.posicion, actual.posicion];
+      } else {
+        e.fase = beber(e, [{ para: objetivo.id, sorbos: 2, de: actual.id }], 'tirar');
+      }
+      return true;
+    }
+
+    case 'elegirCategoria': {
+      const preguntas = CATEGORIAS[accion.categoria]?.preguntas;
+      if (fase.tipo !== 'categoria' || !preguntas?.length || ![1, 2, 3].includes(accion.apuesta)) return false;
+      const indice = sacar(e, accion.categoria, preguntas.length);
+      e.fase = {
+        tipo: 'pregunta',
+        categoria: accion.categoria,
+        indice,
+        opciones: barajar(e, preguntas[indice]!.opciones.length),
+        apuesta: accion.apuesta,
+        elegida: null,
+      };
+      return true;
+    }
+
+    case 'responder':
+      if (fase.tipo !== 'pregunta' || fase.elegida !== null || !fase.opciones.includes(accion.opcion)) return false;
+      fase.elegida = accion.opcion;
+      return true;
+
+    case 'girar':
+      if (fase.tipo !== 'ruleta' || fase.resultado !== null) return false;
+      fase.resultado = azar(e, RULETA.length);
+      return true;
+
+    case 'ponerRegla': {
+      const texto = accion.texto.trim().slice(0, MAX_REGLA);
+      if (fase.tipo !== 'grinch' || !texto) return false;
+      e.regla = { texto, autor: actual.id };
+      pasarA(e, 'siguiente');
+      return true;
+    }
+
+    case 'romperRegla': {
+      const culpable = e.jugadores[accion.jugador];
+      if (!e.regla || !culpable || fase.tipo === 'final') return false;
+      anotar(culpable, e.doble ? 2 : 1);
+      return true;
+    }
+
+    case 'quienesToman': {
+      if (fase.tipo !== 'todos') return false;
+      const ids = [...new Set(accion.jugadores)];
+      if (!ids.every((id) => e.jugadores[id])) return false;
+      const { sorbos } = DINAMICAS[fase.indice]!;
+      e.fase = beber(e, ids.map((para) => ({ para, sorbos })));
+      return true;
+    }
+
+    case 'repartir': {
+      if (fase.tipo !== 'repartir') return false;
+      const partes = Object.entries(accion.cantidades).map(([id, sorbos]) => ({ para: Number(id), sorbos }));
+      const validas = partes.every(
+        ({ para, sorbos }) => e.jugadores[para] && para !== actual.id && Number.isInteger(sorbos) && sorbos >= 0,
+      );
+      if (!validas || partes.reduce((total, p) => total + p.sorbos, 0) !== fase.sorbos) return false;
+      e.fase = beber(e, partes.filter((p) => p.sorbos > 0).map((p) => ({ ...p, de: actual.id })), fase.luego);
+      return true;
+    }
+
+    case 'defender': {
+      if (fase.tipo !== 'beber') return false;
+      const trago = fase.tragos.find((t) => t.id === accion.trago);
+      if (!trago || (accion.carta === 'espejo' && trago.de === null)) return false;
+      if (!quitarCarta(e.jugadores[trago.para]!, accion.carta)) return false;
+      if (accion.carta === 'escudo') {
+        fase.tragos = fase.tragos.filter((t) => t !== trago);
+      } else {
+        [trago.para, trago.de] = [trago.de!, trago.para];
+        trago.reto = retoPara(e, trago.para);
+      }
+      return true;
+    }
+
+    case 'continuar':
+      return continuar(e, actual);
+  }
+}
+
+function continuar(e: Estado, actual: Jugador): boolean {
+  const { fase } = e;
+  switch (fase.tipo) {
+    case 'pregunta':
+      if (fase.elegida === null) return false;
+      // En contenido.ts la primera opción siempre es la correcta.
+      e.fase = fase.elegida === 0
+        ? { tipo: 'repartir', sorbos: fase.apuesta, luego: 'siguiente' }
+        : beber(e, [{ para: actual.id, sorbos: fase.apuesta }]);
+      return true;
+    case 'ruleta':
+      if (fase.resultado === null) return false;
+      aplicarRuleta(e, actual, RULETA[fase.resultado]!.efecto);
+      return true;
+    case 'regalo':
+      pasarA(e, 'siguiente');
+      return true;
+    case 'beber':
+      for (const t of fase.tragos) {
+        anotar(e.jugadores[t.para]!, t.sorbos);
+        if (t.de !== null) e.jugadores[t.de]!.repartidos += t.sorbos;
+      }
+      pasarA(e, fase.luego);
+      return true;
+    default:
+      return false;
+  }
+}

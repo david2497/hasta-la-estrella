@@ -1,0 +1,215 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { CATEGORIAS, DINAMICAS, type CategoriaId } from './contenido.ts';
+import { CASILLAS, crearPartida, crearSiglas, META, reducir, type Accion, type Carta, type Estado, type Fase } from './reglas.ts';
+
+function partida(n = 3, cambios: Partial<Estado> = {}): Estado {
+  const nombres = Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: false }));
+  return { ...crearPartida(nombres, 7), ...cambios };
+}
+
+function conCartas(e: Estado, jugador: number, ...cartas: Carta[]): Estado {
+  const copia = structuredClone(e);
+  copia.jugadores[jugador]!.cartas = cartas;
+  return copia;
+}
+
+function esFase<T extends Fase['tipo']>(e: Estado, tipo: T): Extract<Fase, { tipo: T }> {
+  assert.equal(e.fase.tipo, tipo);
+  return e.fase as Extract<Fase, { tipo: T }>;
+}
+
+test('el tablero tiene 24 casillas y ninguna se repite seguida', () => {
+  assert.equal(CASILLAS.length, META - 1);
+  CASILLAS.forEach((c, i) => assert.notEqual(c, CASILLAS[i + 1]));
+});
+
+test('el contenido está completo y sin opciones repetidas', () => {
+  for (const { preguntas } of Object.values(CATEGORIAS)) {
+    for (const { texto, opciones } of preguntas) {
+      assert.ok(opciones.length >= 2, texto);
+      assert.equal(new Set(opciones).size, opciones.length, texto);
+    }
+  }
+});
+
+test('las siglas no se repiten en el grupo', () => {
+  assert.deepEqual(crearSiglas(['Marta', 'Maximiliano', 'Beto', 'Bernardo', 'A', 'B', 'J P']), ['Ma', 'Mx', 'Be', 'Br', 'A', 'B', 'JP']);
+  const parecidos = crearSiglas(['Aa', 'AA a', 'Aaa', 'Aaaa', 'aaa a', 'Aaaaa', 'aaaaaa', 'aaaaaaa']);
+  assert.equal(new Set(parecidos.map((s) => s.toLowerCase())).size, 8);
+});
+
+test('reducir no modifica el estado recibido', () => {
+  const e = partida();
+  const antes = structuredClone(e);
+  assert.notEqual(reducir(e, { tipo: 'tirar' }), e);
+  assert.deepEqual(e, antes);
+});
+
+test('una acción fuera de fase devuelve el mismo estado', () => {
+  const e = partida();
+  assert.equal(reducir(e, { tipo: 'girar' }), e);
+  assert.equal(reducir(e, { tipo: 'continuar' }), e);
+  const tirado = reducir(e, { tipo: 'tirar' });
+  assert.equal(reducir(tirado, { tipo: 'tirar' }), tirado);
+});
+
+test('acertar reparte la apuesta y fallar la toma', () => {
+  const inicio = partida(3, { fase: { tipo: 'categoria' } });
+  const pregunta = reducir(inicio, { tipo: 'elegirCategoria', categoria: 'navidad', apuesta: 3 });
+  assert.equal(esFase(pregunta, 'pregunta').opciones.length, 4);
+
+  const acierto = reducir(reducir(pregunta, { tipo: 'responder', opcion: 0 }), { tipo: 'continuar' });
+  assert.equal(esFase(acierto, 'repartir').sorbos, 3);
+
+  const fallo = reducir(reducir(pregunta, { tipo: 'responder', opcion: 2 }), { tipo: 'continuar' });
+  const { tragos } = esFase(fallo, 'beber');
+  assert.deepEqual(tragos.map((t) => [t.para, t.sorbos]), [[0, 3]]);
+  const despues = reducir(fallo, { tipo: 'continuar' });
+  assert.equal(despues.jugadores[0]!.sorbos, 3);
+  assert.equal(despues.turno, 1);
+});
+
+test('no se puede repartir de más, de menos, negativo ni a uno mismo', () => {
+  const e = partida(3, { fase: { tipo: 'repartir', sorbos: 3, luego: 'siguiente' } });
+  const invalidas: Record<number, number>[] = [{ 1: 2 }, { 1: 4 }, { 1: 4, 2: -1 }, { 0: 3 }, { 9: 3 }, { 1: 1.5, 2: 1.5 }];
+  for (const cantidades of invalidas) {
+    assert.equal(reducir(e, { tipo: 'repartir', cantidades }), e);
+  }
+  assert.equal(esFase(reducir(e, { tipo: 'repartir', cantidades: { 1: 2, 2: 1 } }), 'beber').tragos.length, 2);
+});
+
+test('el escudo anula y el espejo devuelve', () => {
+  const base = partida(3, { fase: { tipo: 'repartir', sorbos: 2, luego: 'siguiente' } });
+  const reparto = (e: Estado) => reducir(e, { tipo: 'repartir', cantidades: { 1: 2 } });
+
+  const escudo = reducir(reparto(conCartas(base, 1, 'escudo')), { tipo: 'defender', trago: 0, carta: 'escudo' });
+  assert.equal(esFase(escudo, 'beber').tragos.length, 0);
+  assert.deepEqual(escudo.jugadores[1]!.cartas, []);
+
+  const espejo = reducir(reparto(conCartas(base, 1, 'espejo')), { tipo: 'defender', trago: 0, carta: 'espejo' });
+  assert.equal(esFase(espejo, 'beber').tragos[0]!.para, 0);
+  const fin = reducir(espejo, { tipo: 'continuar' });
+  assert.equal(fin.jugadores[0]!.sorbos, 2);
+  assert.equal(fin.jugadores[1]!.repartidos, 2);
+});
+
+test('el espejo no sirve si nadie mandó el trago', () => {
+  const e = conCartas(partida(3, { fase: { tipo: 'todos', indice: 0 } }), 1, 'espejo');
+  const bebiendo = reducir(e, { tipo: 'quienesToman', jugadores: [1] });
+  assert.equal(reducir(bebiendo, { tipo: 'defender', trago: 0, carta: 'espejo' }), bebiendo);
+});
+
+test('intercambio, brindis y dobles', () => {
+  let e = conCartas(partida(), 0, 'intercambio', 'doble', 'brindis');
+  e.jugadores[1]!.posicion = 10;
+  e = reducir(e, { tipo: 'jugarCarta', carta: 'intercambio', objetivo: 1 });
+  assert.deepEqual(e.jugadores.map((j) => j.posicion), [10, 0, 0]);
+  e = reducir(e, { tipo: 'jugarCarta', carta: 'doble' });
+  e = reducir(e, { tipo: 'jugarCarta', carta: 'brindis', objetivo: 2 });
+  assert.equal(esFase(e, 'beber').tragos[0]!.sorbos, 4);
+  e = reducir(e, { tipo: 'continuar' });
+  esFase(e, 'tirar');
+  assert.equal(e.turno, 0);
+  assert.deepEqual(e.jugadores[0]!.cartas, []);
+});
+
+test('no se juegan cartas que no se tienen, ni contra uno mismo', () => {
+  const e = partida();
+  assert.equal(reducir(e, { tipo: 'jugarCarta', carta: 'brindis', objetivo: 1 }), e);
+  const con = conCartas(e, 0, 'brindis');
+  assert.equal(reducir(con, { tipo: 'jugarCarta', carta: 'brindis', objetivo: 0 }), con);
+  assert.equal(reducir(con, { tipo: 'jugarCarta', carta: 'brindis' }), con);
+});
+
+test('la regla del Grinch dura hasta que vuelve su autor', () => {
+  let e = reducir(partida(2, { fase: { tipo: 'grinch' } }), { tipo: 'ponerRegla', texto: '  Nadie dice «no»  ' });
+  assert.equal(e.regla?.texto, 'Nadie dice «no»');
+  e = reducir(e, { tipo: 'romperRegla', jugador: 1 });
+  assert.equal(e.jugadores[1]!.sorbos, 1);
+  e = reducir({ ...e, fase: { tipo: 'beber', tragos: [], luego: 'siguiente' } }, { tipo: 'continuar' });
+  assert.equal(e.turno, 0);
+  assert.equal(e.regla, null);
+});
+
+test('quien juega sin alcohol recibe retos en vez de sorbos', () => {
+  const e = crearPartida([{ nombre: 'A', sinAlcohol: true }, { nombre: 'B', sinAlcohol: false }], 1);
+  e.fase = { tipo: 'todos', indice: 0 };
+  const bebiendo = reducir(e, { tipo: 'quienesToman', jugadores: [0, 1] });
+  assert.deepEqual(esFase(bebiendo, 'beber').tragos.map((t) => t.reto !== null), [true, false]);
+  const fin = reducir(bebiendo, { tipo: 'continuar' });
+  assert.deepEqual(fin.jugadores.map((j) => [j.sorbos, j.retos]), [[0, 1], [1, 0]]);
+});
+
+test('llegar a la estrella termina la partida con una ronda final', () => {
+  let e = partida(2);
+  e.jugadores[0]!.posicion = META - 1;
+  e = reducir(e, { tipo: 'tirar' });
+  assert.equal(e.ganador, 0);
+  e = reducir(e, { tipo: 'repartir', cantidades: { 1: 5 } });
+  e = reducir(e, { tipo: 'continuar' });
+  esFase(e, 'final');
+});
+
+test('las preguntas no se repiten hasta agotar la categoría', () => {
+  let e = partida(3, { fase: { tipo: 'categoria' } });
+  const vistas = new Set<number>();
+  const total = CATEGORIAS.navidad.preguntas.length;
+  for (let i = 0; i <= total; i++) {
+    e = reducir({ ...e, fase: { tipo: 'categoria' } }, { tipo: 'elegirCategoria', categoria: 'navidad', apuesta: 1 });
+    if (i < total) vistas.add(esFase(e, 'pregunta').indice);
+  }
+  assert.equal(vistas.size, total);
+});
+
+/** Juega al azar, como un grupo que acierta más o menos la mitad de las preguntas. */
+function jugarSola(n: number, semilla: number): Estado {
+  let e = crearPartida(Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: i === 0 })), semilla);
+  let s = semilla;
+  const al = (max: number) => (s = (s * 48271) % 2147483647) % max;
+  const categorias = (Object.keys(CATEGORIAS) as CategoriaId[]).filter((c) => CATEGORIAS[c].preguntas.length);
+
+  for (let paso = 0; paso < 5000; paso++) {
+    const { fase, turno } = e;
+    const otro = (turno + 1 + al(n - 1)) % n;
+    let accion: Accion = { tipo: 'continuar' };
+    switch (fase.tipo) {
+      case 'final': return e;
+      case 'tirar': {
+        const carta = e.jugadores[turno]!.cartas.find((c) => c === 'brindis' || c === 'intercambio' || (c === 'doble' && !e.doble));
+        accion = carta ? { tipo: 'jugarCarta', carta, objetivo: otro } : { tipo: 'tirar' };
+        break;
+      }
+      case 'categoria': accion = { tipo: 'elegirCategoria', categoria: categorias[al(categorias.length)]!, apuesta: 1 + al(3) }; break;
+      case 'pregunta': if (fase.elegida === null) accion = { tipo: 'responder', opcion: al(2) }; break;
+      case 'ruleta': if (fase.resultado === null) accion = { tipo: 'girar' }; break;
+      case 'grinch': accion = { tipo: 'ponerRegla', texto: 'x' }; break;
+      case 'todos': accion = { tipo: 'quienesToman', jugadores: DINAMICAS[fase.indice]!.tipo === 'nunca' ? [turno, otro] : [otro] }; break;
+      case 'repartir': accion = { tipo: 'repartir', cantidades: { [otro]: fase.sorbos } }; break;
+    }
+    const siguiente = reducir(e, accion);
+    assert.notEqual(siguiente, e, `atascada en ${fase.tipo}`);
+    for (const j of siguiente.jugadores) {
+      assert.ok(j.posicion >= 0 && j.posicion <= META && Number.isInteger(j.posicion));
+      assert.ok(j.cartas.length <= 3 && Number.isInteger(j.sorbos));
+    }
+    e = siguiente;
+  }
+  assert.fail('la partida no terminó');
+}
+
+test('200 partidas al azar por cada tamaño de grupo terminan y duran algo razonable', (t) => {
+  for (let n = 2; n <= 8; n++) {
+    let turnos = 0;
+    let sorbos = 0;
+    let maximo = 0;
+    for (let s = 1; s <= 200; s++) {
+      const e = jugarSola(n, s * 7919);
+      turnos += e.turnos;
+      sorbos += e.jugadores.reduce((total, j) => total + j.sorbos, 0) / (n - 1);
+      maximo = Math.max(maximo, ...e.jugadores.map((j) => j.sorbos));
+    }
+    t.diagnostic(`${n} jugadores: ${(turnos / 200).toFixed(0)} turnos, ${(sorbos / 200).toFixed(1)} sorbos por persona, máximo ${maximo}`);
+    assert.ok(turnos / 200 > 2 * n && turnos / 200 < 20 * n);
+  }
+});
