@@ -1,4 +1,5 @@
-import { COLORES_CASILLA, COLORES_FICHA } from './dibujos.ts';
+import { CARAS } from './caras.tsx';
+import { COLORES_CASILLA, PERSONAJES } from './dibujos.ts';
 import { DibujoCasilla, TIPOS_CASILLA } from './piezas.tsx';
 import { CASILLAS, CIUDAD, META } from './reglas.ts';
 import type { Vista } from './vista.ts';
@@ -69,6 +70,10 @@ export function describirTablero({ jugadores, posiciones }: Pick<Vista, 'jugador
 /** Versión plana del tablero, para dispositivos sin 3D o a petición. */
 export function Tablero({ jugadores, posiciones, turno }: Pick<Vista, 'jugadores' | 'posiciones' | 'turno'>) {
   const casillaActual = turno === null ? undefined : posiciones[turno];
+  const lugares = posiciones.map((posicion, i) => {
+    const { x, y } = lugarFicha(posicion, posiciones.slice(0, i).filter((p) => p === posicion).length);
+    return { transform: `translate(${x}px, ${y}px)` };
+  });
 
   return (
     <svg className="tablero" viewBox="0 0 600 970" role="img" aria-label={describirTablero({ jugadores, posiciones })}>
@@ -102,16 +107,16 @@ export function Tablero({ jugadores, posiciones, turno }: Pick<Vista, 'jugadores
 
       <polygon className="estrella" points={ESTRELLA} transform={`translate(${CENTRO} 58)`} />
 
-      {jugadores.map((j, i) => {
-        const orden = posiciones.slice(0, i).filter((p) => p === posiciones[i]).length;
-        const { x, y } = lugarFicha(posiciones[i]!, orden);
-        return (
-          <g key={j.id} className="peon" style={{ transform: `translate(${x}px, ${y}px)` }}>
-            <circle r={turno === i ? 19 : 16} fill={COLORES_FICHA[j.id]} />
-            <text textAnchor="middle" y="5">{j.siglas}</text>
-          </g>
-        );
-      })}
+      {jugadores.map((j, i) => (
+        <g key={j.id} className="peon" style={lugares[i]}>
+          <circle r={turno === i ? 21 : 18} fill={PERSONAJES[j.personaje]!.color} />
+          <g transform={`scale(${turno === i ? 1 : 0.85})`}>{CARAS[j.personaje]}</g>
+        </g>
+      ))}
+      {/* Aparte y al final: una ficha vecina taparía las letras. */}
+      {jugadores.map((j, i) => (
+        <g key={j.id} className="peon" style={lugares[i]}><text textAnchor="middle" y="25">{j.siglas}</text></g>
+      ))}
     </svg>
   );
 }

@@ -58,6 +58,8 @@ export interface Jugador {
   nombre: string;
   /** Dos letras para la ficha, distintas en todo el grupo. */
   siglas: string;
+  /** Índice en `PERSONAJES`; nadie lo repite. Solo cambia cómo se ve. */
+  personaje: number;
   sinAlcohol: boolean;
   posicion: number;
   estrellas: number;
@@ -132,7 +134,16 @@ export function crearSiglas(nombres: string[]): string[] {
   });
 }
 
-export function crearPartida(jugadores: { nombre: string; sinAlcohol: boolean }[], semilla: number): Estado {
+/** Si otra persona ya tiene ese personaje, los intercambian. */
+export function elegirPersonaje<T extends { personaje: number }>(grupo: T[], indice: number, personaje: number): T[] {
+  const previo = grupo[indice]!.personaje;
+  return grupo.map((p, i) => {
+    if (i === indice) return { ...p, personaje };
+    return p.personaje === personaje ? { ...p, personaje: previo } : p;
+  });
+}
+
+export function crearPartida(jugadores: Pick<Jugador, 'nombre' | 'sinAlcohol' | 'personaje'>[], semilla: number): Estado {
   if (jugadores.length < MIN_JUGADORES || jugadores.length > MAX_JUGADORES) {
     throw new RangeError(`Se necesitan entre ${MIN_JUGADORES} y ${MAX_JUGADORES} jugadores`);
   }

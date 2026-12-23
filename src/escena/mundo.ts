@@ -92,7 +92,7 @@ function crearBosque(azar: () => number): Group {
 
 /**
  * Ángulo, distancia al árbol y color. A lo largo de la calle van todas del lado del
- * árbol: por fuera taparían a los duendes, porque la cámara mira desde ahí.
+ * árbol: por fuera taparían a las fichas, porque la cámara mira desde ahí.
  */
 const CASAS: readonly [number, number, string][] = [
   [-3.5, 7, '#c8465a'], [-3, 6.8, '#d98a3d'], [-2.5, 7, '#3f7fa8'], [-2, 6.8, '#4a9070'], [-1.5, 6.9, '#7a5aa8'],

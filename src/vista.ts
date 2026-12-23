@@ -2,7 +2,7 @@ import type { Jugador } from './reglas.ts';
 
 /** Lo que el tablero necesita saber para dibujarse, en 3D o en 2D. */
 export interface Vista {
-  jugadores: Pick<Jugador, 'id' | 'nombre' | 'siglas'>[];
+  jugadores: Pick<Jugador, 'id' | 'nombre' | 'siglas' | 'personaje'>[];
   posiciones: number[];
   turno: number | null;
   /** `estrella`: alguien acaba de llegar a la punta; `final`: ya hay ganador. */

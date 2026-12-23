@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { COLORES_CASILLA, COLORES_FICHA, TRAZOS } from './dibujos.ts';
+import { CARAS } from './caras.tsx';
+import { COLORES_CASILLA, PERSONAJES, TRAZOS } from './dibujos.ts';
 import type { Jugador, TipoCasilla } from './reglas.ts';
 
 export const TIPOS_CASILLA: Record<TipoCasilla, { nombre: string; explicacion: string }> = {
@@ -30,10 +31,12 @@ export function IconoCasilla({ tipo }: { tipo: TipoCasilla }) {
   );
 }
 
-export function Ficha({ jugador }: { jugador: Pick<Jugador, 'id' | 'siglas'> }) {
+/** Cara del personaje, con las mismas letras que lleva su figura en el tablero. */
+export function Ficha({ jugador }: { jugador: Pick<Jugador, 'siglas' | 'personaje'> }) {
   return (
-    <span className="ficha" style={{ background: COLORES_FICHA[jugador.id] }} aria-hidden="true">
-      {jugador.siglas}
+    <span className="ficha" aria-hidden="true">
+      <svg viewBox="-22 -22 44 44"><circle r="20.5" fill={PERSONAJES[jugador.personaje]!.color} />{CARAS[jugador.personaje]}</svg>
+      <b>{jugador.siglas}</b>
     </span>
   );
 }

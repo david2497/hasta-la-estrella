@@ -95,12 +95,14 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
 
   // ---- Fichas ----
 
-  function destinos({ jugadores, posiciones }: Vista) {
+  function destinos({ jugadores, posiciones, turno }: Vista) {
     return jugadores.map((j, i) => {
       const posicion = posiciones[i]!;
-      const total = posiciones.filter((p) => p === posicion).length;
-      const orden = posiciones.slice(0, i).filter((p) => p === posicion).length;
-      return { id: j.id, posicion, ...lugarEnParada(posicion, orden, total) };
+      const juntos = jugadores.map((_, k) => k).filter((k) => posiciones[k] === posicion);
+      // Quien tiene el turno cambia de lugar con quien esté al frente, para que nadie lo tape.
+      const activo = juntos.findIndex((k) => jugadores[k]!.id === turno);
+      if (activo > 0) [juntos[0], juntos[activo]] = [juntos[activo]!, juntos[0]!];
+      return { id: j.id, posicion, ...lugarEnParada(posicion, juntos.indexOf(i), juntos.length) };
     });
   }
 
@@ -139,6 +141,8 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
       grupo.position.copy(punto);
       grupo.scale.setScalar(escala);
       mirarAfuera(ficha);
+      // El turno pudo cambiar en el camino y, con él, el lugar de cada quien en la casilla.
+      acomodarFichas(vista!, false);
       animar(0.7, (t) => arbol.destello(CIUDAD, t));
     }, 0, ficha);
   }
@@ -171,6 +175,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
     }, () => {
       ficha.enVuelo = false;
       ficha.figura.rotation.y = 0;
+      acomodarFichas(vista!, false);
       animar(0.22, (t) => {
         const estirar = 1 - 0.24 * (1 - t) * Math.cos(t * 5);
         ficha.figura.scale.set(1 / Math.sqrt(estirar), estirar, 1 / Math.sqrt(estirar));
@@ -183,7 +188,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
     const vivos = new Set(nueva.jugadores.map((j) => j.id));
     for (const [id, ficha] of fichas) {
       const jugador = nueva.jugadores.find((j) => j.id === id);
-      if (!vivos.has(id) || jugador?.siglas !== ficha.siglas) {
+      if (!vivos.has(id) || jugador?.siglas !== ficha.siglas || jugador.personaje !== ficha.personaje) {
         escena.remove(ficha.grupo);
         detener(ficha);
         ficha.liberar();
@@ -193,7 +198,8 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
     for (const { id, posicion, punto, escala } of destinos(nueva)) {
       let ficha = fichas.get(id);
       if (!ficha) {
-        const creada = crearFicha(id, nueva.jugadores.find((j) => j.id === id)!.siglas);
+        const { personaje, siglas } = nueva.jugadores.find((j) => j.id === id)!;
+        const creada = crearFicha(personaje, siglas);
         ficha = creada;
         fichas.set(id, creada);
         creada.posicion = posicion;
@@ -247,7 +253,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
 
   // ---- Cámara ----
 
-  /** En la portada la cámara se mece sin perder de vista la salida, donde aparecen los duendes. */
+  /** En la portada la cámara se mece sin perder de vista la salida, donde aparecen las fichas. */
   const LADO_SALIDA = anguloDe(PARADAS[0]!) + 0.35;
   const mira = new Vector3(0, 5, 0);
   const orbita = { angulo: 0, elevacion: 0.2, distancia: 24 };
@@ -430,9 +436,12 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
       aro.position.copy(activa.grupo.position);
       aro.position.y += 0.05;
       aro.scale.setScalar(activa.grupo.scale.x * (1 + 0.06 * Math.sin(tiempo * 3)));
-      if (!activa.enVuelo) activa.figura.position.y = pausada ? 0 : Math.abs(Math.sin(tiempo * 2.6)) * 0.09;
     }
-    for (const ficha of fichas.values()) if (ficha !== activa) ficha.figura.position.y = 0;
+    // Quien tiene el turno repite su gesto; los demás esperan quietos.
+    for (const ficha of fichas.values()) {
+      ficha.reloj = ficha === activa && !ficha.enVuelo && !pausada ? ficha.reloj + dt : 0;
+      ficha.gesto(ficha.reloj);
+    }
     mundo.uniformesNieve.tiempo.value = tiempo;
     arbol.actualizar(dt, tiempo, vista?.grinch ?? false, enLaCima(vista), reducido.matches || pausada);
     render.render(escena, camara);

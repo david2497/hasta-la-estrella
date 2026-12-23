@@ -22,7 +22,7 @@ export function App() {
     setGrupo(jugadores);
     setPartida((n) => n + 1);
     setEstado(crearPartida(
-      jugadores.map(({ nombre, sinAlcohol }) => ({ nombre, sinAlcohol })),
+      jugadores.map(({ nombre, sinAlcohol, personaje }) => ({ nombre, sinAlcohol, personaje })),
       crypto.getRandomValues(new Int32Array(1))[0]!,
     ));
   }

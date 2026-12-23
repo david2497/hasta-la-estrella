@@ -1,6 +1,16 @@
 import type { TipoCasilla } from './reglas.ts';
 
-export const COLORES_FICHA = ['#ffd23f', '#5cc8ff', '#ff8fc0', '#7be0ad', '#ff9a52', '#c9a2ff', '#f4f4f4', '#c3e84f'];
+/** El orden es el índice que guarda cada jugador, el de las figuras 3D y el de las caras. */
+export const PERSONAJES = [
+  { nombre: 'Santa', color: '#ff8a9a' },
+  { nombre: 'Reno', color: '#7be0ad' },
+  { nombre: 'Muñeco de nieve', color: '#f4f4f4' },
+  { nombre: 'Pingüino', color: '#5cc8ff' },
+  { nombre: 'Galleta de jengibre', color: '#ff9a52' },
+  { nombre: 'Duende', color: '#c3e84f' },
+  { nombre: 'Pavo', color: '#c9a2ff' },
+  { nombre: 'Tarro de cerveza', color: '#ffd23f' },
+] as const;
 
 export const COLORES_CASILLA: Record<TipoCasilla, string> = {
   pregunta: '#d42a48',

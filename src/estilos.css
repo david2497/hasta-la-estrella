@@ -148,8 +148,8 @@ h2:focus, dialog h1:focus { outline: none; }
 .dibujo-letra { fill: #fff; font: 400 31px var(--letrero); }
 
 .peon {
-  circle { stroke: var(--tinta); stroke-width: 3.5; }
-  text { fill: var(--tinta); font: 750 14px 'Bricolage Grotesque Variable', sans-serif; }
+  > circle { stroke: var(--tinta); stroke-width: 3; }
+  text { fill: var(--tinta); font: 750 15px 'Bricolage Grotesque Variable', sans-serif; stroke: #fff; stroke-width: 4; paint-order: stroke fill; }
   @media (prefers-reduced-motion: no-preference) {
     transition: transform 0.24s ease-in-out;
   }
@@ -255,17 +255,27 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
 .fila > .principal { flex: 1 1 auto; }
 
 .ficha {
-  display: inline-grid;
-  place-items: center;
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
   flex: none;
-  width: 2rem;
-  height: 2rem;
-  border: 0.15rem solid var(--tinta);
-  border-radius: 50%;
-  color: var(--tinta);
-  font-size: 0.85rem;
-  font-weight: 750;
-  line-height: 1;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-inline-end: 0.35rem;
+  svg { display: block; overflow: visible; }
+  svg > circle:first-child { stroke: var(--tinta); stroke-width: 2.5; }
+  /* Las letras del letrero, montadas sobre la esquina para no tapar la cara. */
+  b {
+    position: absolute;
+    inset: auto -0.45rem -0.2rem auto;
+    padding: 0.1rem 0.25rem;
+    border-radius: 0.35rem;
+    color: var(--blanco);
+    background: var(--tinta);
+    font-size: 0.75rem;
+    font-weight: 750;
+    line-height: 1;
+  }
 }
 
 /* Registro */
@@ -319,6 +329,59 @@ input[type='text'] {
   background: none;
   &:hover { background: #ffd0d8; }
   svg { width: 1.1rem; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+}
+
+.grupo {
+  display: grid;
+  gap: 0.3rem;
+  /* El personaje va debajo del nombre: en una sola fila, el nombre se quedaba sin espacio. */
+  li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; row-gap: 0.1rem; }
+  .ficha { grid-row: span 2; }
+  .casilla { grid-area: 1 / 3 / span 2; }
+  .quitar { grid-area: 1 / 4 / span 2; }
+  select {
+    grid-area: 2 / 2;
+    width: 100%;
+    min-width: 0;
+    min-height: 2.3rem;
+    padding: 0.2rem 0.5rem;
+    border: 0.13rem solid var(--tinta);
+    border-radius: 0.5rem;
+    color: var(--tinta);
+    background: #fff;
+    font: inherit;
+    cursor: pointer;
+  }
+  option svg { display: none; }
+  @supports (appearance: base-select) {
+    select, ::picker(select) { appearance: base-select; }
+    select { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; }
+    ::picker(select) {
+      padding: 0.4rem;
+      border: 0.13rem solid var(--tinta);
+      border-radius: 0.7rem;
+      color: var(--tinta);
+      background: #fff;
+    }
+    option { display: flex; align-items: center; gap: 0.6rem; min-height: 2.75rem; padding: 0.2rem 0.6rem; border-radius: 0.4rem; }
+    option svg { display: block; flex: none; width: 2.2rem; }
+    option:is(:hover, :focus-visible) { background: #ffd0d8; }
+    option:checked { color: var(--blanco); background: var(--tinta); font-weight: 700; }
+  }
+}
+/* En el celular la lista ocupa todo lo ancho. */
+@media (max-width: 55.99rem) {
+  .grupo li { padding-block: 0.4rem; }
+  .grupo li + li { border-top: 0.1rem solid #e3a9b5; }
+  .grupo select { grid-area: 2 / 2 / auto / -1; min-height: 2.75rem; }
+  .grupo .casilla { grid-row: 1; }
+  /* Si una opción larga no cupiera a lo ancho, el navegador abriría la lista hacia abajo aunque no haya lugar. */
+  .grupo ::picker(select) { width: anchor-size(width); }
+  .grupo option { white-space: normal; }
+  .grupo .quitar { grid-row: 1; }
+}
+@media (max-width: 22.5rem) {
+  .grupo .casilla { grid-area: 3 / 2 / auto / -1; }
 }
 
 /* Partida */
@@ -566,14 +629,14 @@ input[type='text'] {
     display: grid;
     grid-template-columns: auto 1fr;
     align-items: center;
-    column-gap: 0.6rem;
-    padding: 0.4rem 0.6rem;
+    column-gap: 0.3rem;
+    padding: 0.4rem 0.45rem;
     border-radius: 0.7rem;
     background: rgb(13 18 54 / 0.85);
     line-height: 1.2;
   }
   li[aria-current] { background: var(--noche-hondo); box-shadow: inset 0 0 0 0.15rem var(--oro); }
-  .ficha { grid-row: span 2; }
+  .ficha { grid-row: span 2; width: 2.2rem; height: 2.2rem; }
 }
 .marcador-nombre { font-weight: 650; overflow-wrap: anywhere; }
 .marcador-estrellas { margin-inline-start: 0.35rem; color: var(--oro); letter-spacing: 0.05em; }

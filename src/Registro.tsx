@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CARAS } from './caras.tsx';
+import { PERSONAJES } from './dibujos.ts';
 import { Ficha } from './piezas.tsx';
-import { crearSiglas, MAX_JUGADORES, MAX_NOMBRE, MIN_JUGADORES } from './reglas.ts';
+import { crearSiglas, elegirPersonaje, MAX_JUGADORES, MAX_NOMBRE, MIN_JUGADORES } from './reglas.ts';
 import type { Vista } from './vista.ts';
 
 export interface Participante {
   nombre: string;
   sinAlcohol: boolean;
+  personaje: number;
 }
 
 interface Props {
@@ -19,6 +22,7 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
   const [nombre, setNombre] = useState('');
   const [error, setError] = useState('');
   const campo = useRef<HTMLInputElement>(null);
+  const ultimoCambio = useRef<{ indice: number; antes: Participante[]; despues: Participante[] } | null>(null);
   const lleno = grupo.length >= MAX_JUGADORES;
 
   function fallar(mensaje: string) {
@@ -34,10 +38,20 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
     if (grupo.some((p) => p.nombre.toLowerCase() === limpio.toLowerCase())) {
       return fallar(`Ya hay alguien que se llama ${limpio}. Usen un apodo.`);
     }
-    setGrupo([...grupo, { nombre: limpio, sinAlcohol: false }]);
+    const personaje = PERSONAJES.findIndex((_, i) => !grupo.some((p) => p.personaje === i));
+    setGrupo([...grupo, { nombre: limpio, sinAlcohol: false, personaje }]);
     setNombre('');
     setError('');
     campo.current?.focus();
+  }
+
+  /** En algunos navegadores las flechas eligen cada opción por la que pasan: solo cuenta el intercambio con la última. */
+  function cambiarPersonaje(indice: number, personaje: number) {
+    const previo = ultimoCambio.current;
+    const antes = previo?.indice === indice && previo.despues === grupo ? previo.antes : grupo;
+    const despues = elegirPersonaje(antes, indice, personaje);
+    ultimoCambio.current = { indice, antes, despues };
+    setGrupo(despues);
   }
 
   function empezar() {
@@ -47,13 +61,12 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
   }
 
   const siglas = crearSiglas(grupo.map((p) => p.nombre));
-  const fichas = grupo.map((p, id) => ({ id, nombre: p.nombre, siglas: siglas[id]! }));
 
   // Cada persona que se agrega aparece al pie del árbol.
   useEffect(() => {
     const letras = crearSiglas(grupo.map((p) => p.nombre));
     mostrar({
-      jugadores: grupo.map((p, id) => ({ id, nombre: p.nombre, siglas: letras[id]! })),
+      jugadores: grupo.map((p, id) => ({ id, nombre: p.nombre, siglas: letras[id]!, personaje: p.personaje })),
       posiciones: grupo.map(() => 0),
       turno: null,
       modo: 'portada',
@@ -98,7 +111,7 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
             <ul className="grupo" aria-label="Jugadores">
               {grupo.map((p, i) => (
                 <li key={p.nombre}>
-                  <Ficha jugador={fichas[i]!} />
+                  <Ficha jugador={{ siglas: siglas[i]!, personaje: p.personaje }} />
                   <span className="grupo-nombre">{p.nombre}</span>
                   <label className="casilla">
                     <input
@@ -108,6 +121,22 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
                     />
                     Sin alcohol<span className="oculto">: {p.nombre}</span>
                   </label>
+                  <select
+                    name={`personaje-${i}`}
+                    aria-label={`Personaje de ${p.nombre}`}
+                    value={p.personaje}
+                    onChange={(ev) => cambiarPersonaje(i, Number(ev.target.value))}
+                  >
+                    {PERSONAJES.map(({ nombre: personaje, color }, k) => {
+                      const dueño = grupo.find((q) => q !== p && q.personaje === k);
+                      return (
+                        <option key={k} value={k}>
+                          <svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="20" fill={color} />{CARAS[k]}</svg>
+                          {dueño ? `${personaje} (cambia con ${dueño.nombre})` : personaje}
+                        </option>
+                      );
+                    })}
+                  </select>
                   <button
                     type="button"
                     className="quitar"
@@ -122,7 +151,7 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
           )}
 
           <button type="button" className="principal" onClick={empezar}>Empezar a subir</button>
-          <p className="nota">Quien juegue sin alcohol cumple un reto en vez de tomar.</p>
+          <p className="nota">Junto a cada nombre se elige el personaje. Quien juegue sin alcohol cumple un reto en vez de tomar.</p>
         </section></div>
       </div>
     </main>

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CATEGORIAS, DINAMICAS, type CategoriaId } from './contenido.ts';
+import { PERSONAJES } from './dibujos.ts';
 import {
-  CASILLAS, CIUDAD, crearPartida, crearSiglas, DURACION, META, reducir, type Accion, type Carta, type Estado, type Fase,
+  CASILLAS, CIUDAD, crearPartida, crearSiglas, DURACION, elegirPersonaje, MAX_JUGADORES, META, reducir, type Accion, type Carta, type Estado, type Fase,
 } from './reglas.ts';
 
 function partida(n = 3, cambios: Partial<Estado> = {}): Estado {
-  const nombres = Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: false }));
+  const nombres = Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: false, personaje: i }));
   return { ...crearPartida(nombres, 7), ...cambios };
 }
 
@@ -39,6 +40,15 @@ test('las siglas no se repiten en el grupo', () => {
   assert.deepEqual(crearSiglas(['Marta', 'Maximiliano', 'Beto', 'Bernardo', 'A', 'B', 'J P']), ['Ma', 'Mx', 'Be', 'Br', 'A', 'B', 'JP']);
   const parecidos = crearSiglas(['Aa', 'AA a', 'Aaa', 'Aaaa', 'aaa a', 'Aaaaa', 'aaaaaa', 'aaaaaaa']);
   assert.equal(new Set(parecidos.map((s) => s.toLowerCase())).size, 8);
+});
+
+test('alcanzan los personajes y elegir uno ocupado los intercambia', () => {
+  assert.equal(PERSONAJES.length, MAX_JUGADORES);
+  const grupo = [{ personaje: 0 }, { personaje: 1 }, { personaje: 2 }];
+  const elegidos = (i: number, personaje: number) => elegirPersonaje(grupo, i, personaje).map((p) => p.personaje);
+  assert.deepEqual(elegidos(0, 5), [5, 1, 2]);
+  assert.deepEqual(elegidos(0, 2), [2, 1, 0]);
+  assert.deepEqual(elegidos(1, 1), [0, 1, 2]);
 });
 
 test('reducir no modifica el estado recibido', () => {
@@ -135,7 +145,7 @@ test('la regla del Grinch dura hasta que vuelve su autor', () => {
 });
 
 test('quien juega sin alcohol recibe retos en vez de sorbos', () => {
-  const e = crearPartida([{ nombre: 'A', sinAlcohol: true }, { nombre: 'B', sinAlcohol: false }], 1);
+  const e = crearPartida([{ nombre: 'A', sinAlcohol: true, personaje: 0 }, { nombre: 'B', sinAlcohol: false, personaje: 1 }], 1);
   e.fase = { tipo: 'todos', indice: 0 };
   const bebiendo = reducir(e, { tipo: 'quienesToman', jugadores: [0, 1] });
   assert.deepEqual(esFase(bebiendo, 'beber').tragos.map((t) => t.reto !== null), [true, false]);
@@ -202,7 +212,7 @@ test('las preguntas no se repiten hasta agotar la categoría', () => {
 
 /** Juega al azar, como un grupo que acierta más o menos la mitad de las preguntas. */
 function jugarSola(n: number, semilla: number): Estado {
-  let e = crearPartida(Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: i === 0 })), semilla);
+  let e = crearPartida(Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: i === 0, personaje: i })), semilla);
   let s = semilla;
   const al = (max: number) => (s = (s * 48271) % 2147483647) % max;
   const categorias = (Object.keys(CATEGORIAS) as CategoriaId[]).filter((c) => CATEGORIAS[c].preguntas.length);

@@ -33,7 +33,9 @@ export function cargar(): Estado | null {
   try {
     const guardado: unknown = JSON.parse(localStorage.getItem(CLAVE) ?? 'null');
     if (guardado && typeof guardado === 'object' && 'jugadores' in guardado && 'fase' in guardado) {
-      return guardado as Estado;
+      const estado = guardado as Estado;
+      // Las partidas de antes de los personajes los reciben por orden de turno.
+      return { ...estado, jugadores: estado.jugadores.map((j) => ({ ...j, personaje: j.personaje ?? j.id })) };
     }
   } catch {
     // Datos dañados o almacenamiento bloqueado: se empieza una partida nueva.
