@@ -620,6 +620,8 @@ tbody tr { border-top: 0.1rem solid var(--tinta); }
 /* Diálogos */
 
 dialog {
+  /* .mesa deja pasar los clics al árbol y los diálogos están dentro de ella. */
+  pointer-events: auto;
   width: min(100% - 2rem, 36rem);
   max-height: calc(100dvh - 2rem);
   padding: 1.2rem;
