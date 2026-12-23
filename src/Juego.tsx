@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { Ayuda } from './Ayuda.tsx';
 import { Panel } from './Panel.tsx';
-import { Dado, Dialogo, estrellas, Ficha, IconoCasilla, sinMovimiento, sorbos, TIPOS_CASILLA, Titulo } from './piezas.tsx';
+import { Dado, Dialogo, estrellas, Ficha, sinMovimiento, sorbos, Titulo } from './piezas.tsx';
 import {
-  CARTAS, CIUDAD, DURACION, esUltimaSubida, META, SORBOS_ESTRELLA, SORBOS_FINAL,
-  type Accion, type Estado, type TipoCasilla,
+  CIUDAD, DURACION, esUltimaSubida, META,
+  type Accion, type Estado,
 } from './reglas.ts';
+import { sonar } from './sonido.ts';
 import type { Vista } from './vista.ts';
 
 interface Props {
@@ -23,6 +25,8 @@ const TIC = 5;
 /** Milisegundos que rueda el dado y que dura cada salto; en 3D van al paso de la escena. */
 const TIEMPOS_2D = { rodar: 900, saltar: 260 };
 const TIEMPOS_3D = { rodar: 1350, saltar: 430 };
+/** Segundos que dura la bajada; igual que en la escena. */
+const TRINEO = 2.6;
 /** Milisegundos para leer el número antes de que la ficha se mueva; sin animaciones hace falta más. */
 const LECTURA = 750;
 const LECTURA_SIN_MOVIMIENTO = 1400;
@@ -113,6 +117,7 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
   useEffect(() => setAviso(''), [turnos]);
 
   const terminada = fase.tipo === 'final';
+  const sorteando = fase.tipo === 'sorteo';
   const ultimaSubida = esUltimaSubida(estado) && !terminada;
   const minutos = Math.ceil((DURACION - estado.segundos) / 60);
   useEffect(() => {
@@ -124,6 +129,21 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
     return () => clearInterval(reloj);
   }, [terminada, enviar]);
 
+  // ---- Sonidos ----
+  const previas = useRef(visibles);
+  useEffect(() => {
+    const saltos = visibles.map((v, i) => [previas.current[i]!, v] as const).filter(([antes, ahora]) => antes !== ahora);
+    previas.current = visibles;
+    if (saltos.length === 0) return;
+    const bajada = saltos.some(([antes, ahora]) => antes === META && ahora === CIUDAD);
+    if (!bajada) sonar('paso');
+    else if (!sinMovimiento()) sonar('trineo', plano ? 0.8 : TRINEO);
+  }, [visibles]);
+  useEffect(() => {
+    if (girando) sonar('dado', sinMovimiento() ? 0 : (plano ? TIEMPOS_2D : TIEMPOS_3D).rodar / 1000);
+  }, [girando]);
+  useEffect(() => { if (ultimaSubida) sonar('ultima'); }, [ultimaSubida]);
+
   // La estrella recién ganada no se anota hasta que la ficha llega: si no, delataría el dado.
   const ganadas = jugadores.map((j) => j.estrellas - (avanzando && j.id === turno && j.posicion === META ? 1 : 0));
   const protagonista = terminada ? estado.ganador! : turno;
@@ -134,12 +154,14 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
   );
   const modo = terminada
     ? 'final'
+    : sorteando ? 'portada'
     : visibles[turno] === META && !avanzando ? 'estrella' : fase.tipo === 'tirar' ? 'turno' : 'seguir';
+  useEffect(() => { if (modo === 'estrella' || modo === 'final') sonar(modo); }, [modo]);
   const dadoVisible = avanzando ? dado : null;
   const grinch = regla !== null;
   useEffect(() => {
-    mostrar({ jugadores, posiciones, turno: protagonista, modo, dado: dadoVisible, girando, grinch });
-  }, [mostrar, jugadores, posiciones, protagonista, modo, dadoVisible, girando, grinch]);
+    mostrar({ jugadores, posiciones, turno: sorteando ? null : protagonista, modo, dado: dadoVisible, girando, grinch });
+  }, [mostrar, jugadores, posiciones, protagonista, sorteando, modo, dadoVisible, girando, grinch]);
 
   // Un doble toque no debe pulsar también el botón de la pantalla siguiente.
   const ultimoCambio = useRef(0);
@@ -193,7 +215,7 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
 
         <p className="aviso-regla" role="status">{aviso}</p>
 
-        {!terminada && <ol className="marcador" aria-label="Orden de turnos">
+        {!terminada && !sorteando && <ol className="marcador" aria-label="Orden de turnos">
           {jugadores.map((j, i) => (
             <li key={j.id} aria-current={j.id === turno ? 'true' : undefined}>
               <Ficha jugador={j} />
@@ -214,33 +236,7 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
         </ol>}
       </div>
 
-      {dialogo === 'ayuda' && (
-        <Dialogo titulo="Cómo se juega" onCerrar={cerrar}>
-          {(cerrarDialogo) => (
-            <>
-              <p>Por turnos, tiren el dado y hagan lo que diga la casilla donde caigan. El camino cruza el pueblo y sube por el árbol.</p>
-              <p>Quien llega a la punta gana una estrella, reparte {SORBOS_ESTRELLA} sorbos y baja en trineo a la plaza para volver a subir.</p>
-              <p>Al cumplirse una hora empieza la última subida: quien llegue a la estrella cierra la partida y reparte {SORBOS_FINAL} sorbos. Gana quien tenga más estrellas. En un empate gana quien cerró; si no está entre los empatados, quien vaya más arriba.</p>
-              <ul className="ayuda">
-                {(Object.keys(TIPOS_CASILLA) as TipoCasilla[]).map((tipo) => (
-                  <li key={tipo}>
-                    <IconoCasilla tipo={tipo} />
-                    <p><strong>{TIPOS_CASILLA[tipo].nombre}.</strong> {TIPOS_CASILLA[tipo].explicacion}</p>
-                  </li>
-                ))}
-              </ul>
-              <h2>Cartas</h2>
-              <ul className="ayuda">
-                {Object.values(CARTAS).map(({ nombre, descripcion }) => (
-                  <li key={nombre}><p><strong>{nombre}.</strong> {descripcion}</p></li>
-                ))}
-              </ul>
-              <p>Son sorbos, no shots. Tengan agua en la mesa, y que nadie maneje después de tomar.</p>
-              <button type="button" className="principal" onClick={cerrarDialogo}>Entendido</button>
-            </>
-          )}
-        </Dialogo>
-      )}
+      {dialogo === 'ayuda' && <Ayuda onCerrar={cerrar} />}
 
       {dialogo === 'regla' && regla && (
         <Dialogo titulo="¿Quién rompió la regla?" onCerrar={cerrar}>
@@ -254,6 +250,7 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
                     type="button"
                     className="opcion opcion-jugador"
                     onClick={() => {
+                      sonar('fallo');
                       enviar({ tipo: 'romperRegla', jugador: j.id });
                       const texto = `${j.nombre} rompió la regla: ${j.sinAlcohol ? 'cumple un reto' : `toma ${sorbos(estado.doble ? 2 : 1)}`}.`;
                       // Si el texto no cambiara, el lector de pantalla no lo volvería a anunciar.

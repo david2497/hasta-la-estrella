@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { sinMovimiento } from './piezas.tsx';
 import { RULETA } from './reglas.ts';
+import { sonar } from './sonido.ts';
 
 const GAJO = 360 / RULETA.length;
 const COLORES = ['#ffc83d', '#ff9fb4', '#9fdcf5', '#b6e3a1'];
@@ -19,6 +20,7 @@ export function Ruleta({ resultado, lista, onLista }: { resultado: number | null
   const [yaGirada] = useState(resultado !== null);
   useEffect(() => {
     if (resultado === null) return;
+    if (!yaGirada) sonar('ruleta', sinMovimiento() ? 0 : DURACION / 1000);
     const reloj = setTimeout(onLista, yaGirada || sinMovimiento() ? 0 : DURACION);
     return () => clearTimeout(reloj);
   }, [resultado]);

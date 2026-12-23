@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from 'react';
-import { CATEGORIAS, DINAMICAS, IDEAS_REGLA, TIPOS_DINAMICA, type CategoriaId } from './contenido.ts';
-import { estrellas, Ficha, sorbos, Titulo } from './piezas.tsx';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { CATEGORIAS, DINAMICAS, IDEAS_REGLA, TEMAS_BOMBA, TIPOS_DINAMICA, type CategoriaId } from './contenido.ts';
+import { estrellas, Ficha, sinMovimiento, sorbos, Titulo } from './piezas.tsx';
 import {
-  CARTAS, MAX_REGLA, META, RULETA,
+  CARTAS, MAX_REGLA, META, repartirPremios, RULETA, SORBOS_BOMBA,
   type Accion, type Carta, type CartaDefensa, type Estado, type Fase, type Jugador,
 } from './reglas.ts';
 import { Ruleta } from './Ruleta.tsx';
+import { sonar } from './sonido.ts';
 
 interface Props {
   estado: Estado;
@@ -21,6 +22,7 @@ const CATEGORIAS_CON_PREGUNTAS = (Object.keys(CATEGORIAS) as CategoriaId[]).filt
 export function Panel(props: Props) {
   const { fase } = props.estado;
   switch (fase.tipo) {
+    case 'sorteo': return <Sorteo {...props} fase={fase} />;
     case 'tirar': return <Tirar {...props} />;
     case 'categoria': return <ElegirCategoria {...props} />;
     case 'pregunta': return <Responder {...props} fase={fase} />;
@@ -28,6 +30,7 @@ export function Panel(props: Props) {
     case 'regalo': return <Regalo {...props} fase={fase} />;
     case 'grinch': return <Grinch {...props} />;
     case 'todos': return <Todos {...props} fase={fase} />;
+    case 'bomba': return <Bomba {...props} fase={fase} />;
     case 'repartir': return <Repartir {...props} fase={fase} />;
     case 'beber': return <Beber {...props} fase={fase} />;
     case 'final': return <Final {...props} />;
@@ -42,6 +45,60 @@ function BotonJugador({ jugador, ...resto }: { jugador: Jugador; onClick: () => 
       <Ficha jugador={jugador} />
       {jugador.nombre}
     </button>
+  );
+}
+
+function Sorteo({ estado, enviar, fase }: DeFase<'sorteo'>) {
+  const { elegido } = fase;
+  const total = estado.jugadores.length;
+  // Si se recargó la página con el sorteo ya hecho, aparece directo el resultado.
+  const [yaSorteado] = useState(elegido !== null);
+  const [luz, setLuz] = useState(elegido);
+  const [lista, setLista] = useState(yaSorteado);
+
+  useEffect(() => {
+    if (elegido === null || yaSorteado) return;
+    let reloj: number;
+    function terminar() {
+      setLuz(elegido);
+      setLista(true);
+      sonar('acierto');
+    }
+    if (sinMovimiento()) return terminar();
+    // Vueltas completas y, al final, los saltos que falten hasta la persona elegida.
+    const saltos = Math.ceil(16 / total) * total + elegido;
+    // Con pocas caras cada una se prendería demasiadas veces por segundo (WCAG 2.3.1: máximo tres destellos).
+    const rapido = Math.max(75, 350 / total);
+    function saltar(i: number) {
+      setLuz(i % total);
+      sonar('tic');
+      reloj = i === saltos
+        ? window.setTimeout(terminar, 700)
+        : window.setTimeout(() => saltar(i + 1), rapido + 380 * (i / saltos) ** 3);
+    }
+    saltar(0);
+    return () => clearTimeout(reloj);
+  }, [elegido]);
+
+  return (
+    <>
+      {lista
+        ? <Titulo key="lista">¡Empieza {estado.jugadores[elegido!]!.nombre}!</Titulo>
+        : <Titulo key={elegido === null ? 'sorteo' : 'girando'}>{elegido === null ? '¿Quién empieza?' : 'Empieza…'}</Titulo>}
+      <ul className={lista ? 'sorteo sorteo-listo' : 'sorteo'}>
+        {estado.jugadores.map((j) => (
+          <li key={j.id} className={j.id === luz ? 'con-luz' : undefined}>
+            <Ficha jugador={j} />
+            {j.nombre}
+          </li>
+        ))}
+      </ul>
+      {lista
+        ? <p>Que proponga el primer brindis. Después siguen en el orden en que se anotaron.</p>
+        : <p>La luz salta de cara en cara. Donde se detenga, empieza el juego.</p>}
+      {elegido === null && <button type="button" className="principal" onClick={() => enviar({ tipo: 'sortear' })}>Sortear</button>}
+      {lista && <button type="button" className="principal" onClick={() => enviar({ tipo: 'continuar' })}>Que empiece la fiesta</button>}
+    </>
   );
 }
 
@@ -157,7 +214,7 @@ function Responder({ estado, enviar, fase }: DeFase<'pregunta'>) {
       <p>{nombre} apostó {sorbos(fase.apuesta)}. Solo responde {nombre}.</p>
       <div className="opciones">
         {fase.opciones.map((opcion) => (
-          <button key={opcion} type="button" className="opcion" onClick={() => enviar({ tipo: 'responder', opcion })}>
+          <button key={opcion} type="button" className="opcion" onClick={() => { sonar(opcion === 0 ? 'acierto' : 'fallo'); enviar({ tipo: 'responder', opcion }); }}>
             {opciones[opcion]}
           </button>
         ))}
@@ -182,6 +239,7 @@ function Girar({ estado, enviar, fase }: DeFase<'ruleta'>) {
 
 function Regalo({ estado, enviar, fase }: DeFase<'regalo'>) {
   const { nombre, descripcion, defensa } = CARTAS[fase.carta];
+  useEffect(() => sonar('carta'), []);
   return (
     <>
       <Titulo>Regalo para {deTurno(estado).nombre}</Titulo>
@@ -266,6 +324,106 @@ function Todos({ estado, enviar, fase }: DeFase<'todos'>) {
   );
 }
 
+function DibujoBomba({ momento }: { momento: 'lista' | 'encendida' | 'explotada' }) {
+  if (momento === 'explotada') {
+    return (
+      <svg className="bomba bomba-explotada" viewBox="-70 -62 140 124" aria-hidden="true">
+        <polygon className="estallido" points={ESTALLIDO} />
+        <text textAnchor="middle" y="7">¡Boom!</text>
+      </svg>
+    );
+  }
+  return (
+    <svg className={`bomba bomba-${momento}`} viewBox="-70 -62 140 124" aria-hidden="true">
+      <g className="bomba-cuerpo">
+        <path className="mecha" d="M20-18C28-36 44-38 48-22" />
+        <circle cy="18" r="38" />
+        <path d="M10-27 30-14 24-4 4-17Z" />
+        <path className="bomba-brillo" d="M-25 12A27 27 0 0 1-10-6" />
+        <circle className="bomba-ojo" cx="-11" cy="18" r="7" />
+        <circle className="bomba-ojo" cx="13" cy="18" r="7" />
+        <circle cx="-9" cy="19" r="3.4" />
+        <circle cx="11" cy="19" r="3.4" />
+        <path className="bomba-brillo" d="M-8 37Q1 31 10 37" />
+        {momento === 'encendida' && <path className="chispa" d="M48-36 51-26 61-28 54-20 61-12 51-14 48-4 45-14 35-12 42-20 35-28 45-26Z" />}
+      </g>
+    </svg>
+  );
+}
+
+const ESTALLIDO = Array.from({ length: 28 }, (_, i) => {
+  const angulo = (i * Math.PI) / 14;
+  const radio = i % 2 ? 0.72 : i % 4 ? 0.9 : 1;
+  return `${(Math.sin(angulo) * 68 * radio).toFixed(1)},${(Math.cos(angulo) * 60 * radio).toFixed(1)}`;
+}).join(' ');
+
+const TICTAC = 500;
+/** Quien señalaba la pantalla al explotar no debe elegir a alguien sin querer. */
+const ESPERA_EXPLOSION = 700;
+
+function Bomba({ estado, enviar, fase }: DeFase<'bomba'>) {
+  const [momento, setMomento] = useState<'lista' | 'encendida' | 'explotada'>('lista');
+  const explotoEn = useRef(0);
+  const tema = TEMAS_BOMBA[fase.tema % TEMAS_BOMBA.length]!;
+  const { nombre } = deTurno(estado);
+
+  // La mecha no da pistas de cuánto le falta: el tictac siempre va al mismo ritmo.
+  useEffect(() => {
+    if (momento !== 'encendida') return;
+    sonar('tic', 0.4);
+    let falta = fase.mecha * 1000;
+    const reloj = setInterval(() => {
+      // Con una ventana abierta o la página oculta la mecha espera: nadie vería la explosión.
+      if (document.hidden || document.querySelector('dialog[open]')) return;
+      falta -= TICTAC;
+      if (falta > 0) return sonar('tic', 0.4);
+      sonar('explosion');
+      explotoEn.current = performance.now();
+      setMomento('explotada');
+    }, TICTAC);
+    return () => clearInterval(reloj);
+  }, [momento, fase.mecha]);
+
+  if (momento === 'explotada') {
+    return (
+      <>
+        <DibujoBomba momento={momento} />
+        <Titulo key="explotada">¿A quién le explotó?</Titulo>
+        <p>Toma {sorbos(SORBOS_BOMBA * (estado.doble ? 2 : 1))}{estado.jugadores.some((j) => j.sinAlcohol) && ' o cumple un reto'}. El tema era: {tema}.</p>
+        <div className="opciones">
+          {estado.jugadores.map((j) => (
+            <BotonJugador
+              key={j.id}
+              jugador={j}
+              onClick={() => {
+                if (performance.now() - explotoEn.current > ESPERA_EXPLOSION) enviar({ tipo: 'explotar', jugador: j.id });
+              }}
+            />
+          ))}
+        </div>
+      </>
+    );
+  }
+  if (momento === 'encendida') {
+    return (
+      <>
+        <DibujoBomba momento={momento} />
+        <Titulo key="encendida">{tema}</Titulo>
+        <p>Empieza {nombre} y siguen en orden de turnos. Quien se trabe no pasa la bomba hasta decir algo nuevo.</p>
+      </>
+    );
+  }
+  return (
+    <>
+      <Titulo key="lista">Bomba para todos</Titulo>
+      <DibujoBomba momento={momento} />
+      <p className="enunciado">Tema: {tema}</p>
+      <p>Por turnos, cada quien dice en voz alta algo del tema, sin repetir. Empieza {nombre}. Nadie sabe cuándo explota.</p>
+      <button type="button" className="principal" onClick={() => setMomento('encendida')}>Encender la mecha</button>
+    </>
+  );
+}
+
 function Repartir({ estado, enviar, fase }: DeFase<'repartir'>) {
   const actual = deTurno(estado);
   const enEstrella = actual.posicion === META;
@@ -322,6 +480,7 @@ function Copas() {
 }
 
 function Beber({ estado, enviar, fase }: DeFase<'beber'>) {
+  useEffect(() => { if (fase.tragos.length > 0) sonar('brindis'); }, []);
   return (
     <>
       <Titulo key={fase.tragos.map((t) => t.para).join()}>{fase.tragos.length === 0 ? 'Esta vez nadie toma' : '¡A tomar!'}</Titulo>
@@ -369,6 +528,7 @@ function Final({ estado, onRevancha, onSalir }: Props) {
   const orden = estado.jugadores.toSorted((a, b) => primero(b) - primero(a) || b.estrellas - a.estrellas || b.posicion - a.posicion);
   const [, segundo] = orden;
   const empate = segundo!.estrellas === ganador.estrellas;
+  const premios = repartirPremios(estado.jugadores);
   return (
     <>
       <Titulo>Ganó {ganador.nombre}</Titulo>
@@ -395,6 +555,19 @@ function Final({ estado, onRevancha, onSalir }: Props) {
           ))}
         </tbody>
       </table>
+      {premios.length > 0 && (
+        <section className="premios" aria-labelledby="titulo-premios">
+          <h3 id="titulo-premios">Premios de la noche</h3>
+          <ul>
+            {premios.map(({ titulo, motivo, ganadores }) => (
+              <li key={titulo}>
+                <span className="premio-caras">{ganadores.map((j) => <Ficha key={j.id} jugador={j} />)}</span>
+                <p><strong>{titulo}</strong> {ganadores.map((j) => j.nombre).join(' y ')}: {motivo}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div className="fila">
         <button type="button" className="principal" onClick={onRevancha}>Revancha</button>
         <button type="button" className="secundario" onClick={onSalir}>Cambiar jugadores</button>

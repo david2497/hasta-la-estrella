@@ -19,9 +19,15 @@ Cada quien elige el suyo al registrarse; solo cambia la apariencia, no hay venta
 
 El árbol se dibuja con [Three.js](https://threejs.org) y todas las figuras están hechas con código, en [src/escena](src/escena). La calidad baja sola si el equipo no alcanza. Si el dispositivo no soporta 3D, o alguien pulsa «Ver en 2D», se usa el tablero plano. «Pausar» detiene la nieve y las luces, y el movimiento reducido del sistema se respeta desde el inicio.
 
+## Sonido
+
+Los efectos se generan con código en [src/sonido.ts](src/sonido.ts); no hay archivos de audio. El botón de la bocina los silencia y lo recuerda.
+
 ## Agregar sus propias preguntas
 
 Todo el texto está en [src/contenido.ts](src/contenido.ts). La lista `NOSOTROS` es para las anécdotas del grupo; la categoría aparece sola cuando tiene al menos una pregunta. En cada pregunta, la primera opción es la correcta.
+
+Los temas de la bomba están en `TEMAS_BOMBA`, en el mismo archivo.
 
 Si cambian la cantidad de preguntas, la partida guardada se descarta.
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Ayuda } from './Ayuda.tsx';
 import { CARAS } from './caras.tsx';
 import { PERSONAJES } from './dibujos.ts';
 import { Ficha } from './piezas.tsx';
@@ -21,6 +22,7 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
   const [grupo, setGrupo] = useState<Participante[]>(inicial);
   const [nombre, setNombre] = useState('');
   const [error, setError] = useState('');
+  const [ayuda, setAyuda] = useState(false);
   const campo = useRef<HTMLInputElement>(null);
   const ultimoCambio = useRef<{ indice: number; antes: Participante[]; despues: Participante[] } | null>(null);
   const lleno = grupo.length >= MAX_JUGADORES;
@@ -81,7 +83,10 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
       <div className="columna">
         <header className="portada">
           <h1>Hasta la estrella</h1>
-          <p>Crucen el pueblo, suban el árbol y repartan sorbos. En una hora, gana quien junte más estrellas.</p>
+          <div className="portada-pie">
+            <p>Crucen el pueblo, suban el árbol y repartan sorbos. En una hora, gana quien junte más estrellas.</p>
+            <button type="button" className="boton-ayuda" onClick={() => setAyuda(true)}>Cómo se juega</button>
+          </div>
         </header>
         <div className="colgante"><section className="etiqueta" aria-labelledby="titulo-registro">
           <h2 id="titulo-registro">¿Quiénes juegan?</h2>
@@ -151,9 +156,10 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
           )}
 
           <button type="button" className="principal" onClick={empezar}>Empezar a subir</button>
-          <p className="nota">Junto a cada nombre se elige el personaje. Quien juegue sin alcohol cumple un reto en vez de tomar.</p>
+          <p className="nota">Anótense en el orden en que están sentados: así van los turnos, y un sorteo decide quién empieza. Junto a cada nombre se elige el personaje. Quien juegue sin alcohol cumple un reto en vez de tomar.</p>
         </section></div>
       </div>
+      {ayuda && <Ayuda onCerrar={() => setAyuda(false)} />}
     </main>
   );
 }

@@ -199,7 +199,7 @@ function crearEstrella(brillo: SpriteMaterial['map']) {
 function crearParadas() {
   const grupo = new Group();
   const caras = Object.fromEntries(
-    (['pregunta', 'ruleta', 'regalo', 'grinch', 'todos'] as TipoCasilla[]).map((tipo) => [tipo, texturaCasilla(tipo)]),
+    [...new Set(CASILLAS)].map((tipo) => [tipo, texturaCasilla(tipo)]),
   ) as Record<TipoCasilla, ReturnType<typeof texturaCasilla>>;
   const aro = new CylinderGeometry(0.58, 0.64, 0.16, 36);
   const cara = new CircleGeometry(0.51, 40).rotateX(-Math.PI / 2).translate(0, 0.085, 0);

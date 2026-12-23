@@ -9,6 +9,7 @@ export const TIPOS_CASILLA: Record<TipoCasilla, { nombre: string; explicacion: s
   regalo: { nombre: 'Regalo', explicacion: 'Ganas una carta. Puedes guardar hasta 3.' },
   grinch: { nombre: 'Grinch', explicacion: 'Inventas una regla. Dura hasta tu próximo turno, o hasta que otro Grinch ponga la suya. Quien la rompa toma 1 sorbo.' },
   todos: { nombre: 'Todos juegan', explicacion: 'Yo nunca, quién es más probable o un reto para todo el grupo.' },
+  bomba: { nombre: 'Bomba', explicacion: 'Digan por turnos algo del tema mientras arde la mecha. A quien le explote, toma 2 sorbos.' },
 };
 
 export const estrellas = (n: number) => `${n} ${n === 1 ? 'estrella' : 'estrellas'}`;

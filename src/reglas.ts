@@ -1,4 +1,4 @@
-import { CATEGORIAS, DINAMICAS, RETOS_SIN_ALCOHOL, type CategoriaId } from './contenido.ts';
+import { CATEGORIAS, DINAMICAS, RETOS_SIN_ALCOHOL, TEMAS_BOMBA, type CategoriaId } from './contenido.ts';
 
 /** Las primeras 15 casillas cruzan la ciudad; la 15 es la plaza al pie del árbol. */
 export const CIUDAD = 15;
@@ -12,19 +12,22 @@ export const MAX_NOMBRE = 12;
 export const MAX_REGLA = 80;
 export const SORBOS_ESTRELLA = 2;
 export const SORBOS_FINAL = 5;
+export const SORBOS_BOMBA = 2;
+/** Segundos que puede durar la mecha. */
+const MECHA = { minima: 20, maxima: 45 };
 
-export type TipoCasilla = 'pregunta' | 'ruleta' | 'regalo' | 'grinch' | 'todos';
+export type TipoCasilla = 'pregunta' | 'ruleta' | 'regalo' | 'grinch' | 'todos' | 'bomba';
 
 /** Casillas 1 a 39, en orden. La 0 es la salida y la 40 es la estrella. */
 export const CASILLAS: readonly TipoCasilla[] = [
   // Ciudad
   'pregunta', 'regalo', 'todos', 'pregunta', 'ruleta',
-  'grinch', 'pregunta', 'regalo', 'ruleta', 'pregunta',
-  'todos', 'pregunta', 'regalo', 'ruleta', 'grinch',
+  'grinch', 'bomba', 'regalo', 'ruleta', 'pregunta',
+  'todos', 'pregunta', 'regalo', 'bomba', 'grinch',
   // Árbol
   'pregunta', 'regalo', 'todos', 'pregunta', 'ruleta', 'grinch',
-  'pregunta', 'regalo', 'ruleta', 'pregunta', 'todos', 'pregunta',
-  'regalo', 'ruleta', 'grinch', 'pregunta', 'todos', 'ruleta',
+  'pregunta', 'regalo', 'ruleta', 'bomba', 'todos', 'pregunta',
+  'regalo', 'ruleta', 'bomba', 'pregunta', 'todos', 'ruleta',
   'pregunta', 'regalo', 'todos', 'pregunta', 'ruleta', 'grinch',
 ];
 
@@ -67,6 +70,9 @@ export interface Jugador {
   sorbos: number;
   retos: number;
   repartidos: number;
+  aciertos: number;
+  reglasRotas: number;
+  bombas: number;
 }
 
 export interface Trago {
@@ -82,6 +88,7 @@ export interface Trago {
 type Luego = 'tirar' | 'siguiente' | 'final';
 
 export type Fase =
+  | { tipo: 'sorteo'; elegido: number | null }
   | { tipo: 'tirar' }
   | { tipo: 'categoria' }
   | { tipo: 'pregunta'; categoria: CategoriaId; indice: number; opciones: number[]; apuesta: number; elegida: number | null }
@@ -89,6 +96,7 @@ export type Fase =
   | { tipo: 'regalo'; carta: Carta }
   | { tipo: 'grinch' }
   | { tipo: 'todos'; indice: number }
+  | { tipo: 'bomba'; tema: number; mecha: number }
   | { tipo: 'repartir'; sorbos: number; luego: Luego }
   | { tipo: 'beber'; tragos: Trago[]; luego: Luego }
   | { tipo: 'final' };
@@ -109,6 +117,7 @@ export interface Estado {
 }
 
 export type Accion =
+  | { tipo: 'sortear' }
   | { tipo: 'tirar' }
   | { tipo: 'jugarCarta'; carta: Carta; objetivo?: number }
   | { tipo: 'elegirCategoria'; categoria: CategoriaId; apuesta: number }
@@ -117,6 +126,7 @@ export type Accion =
   | { tipo: 'ponerRegla'; texto: string }
   | { tipo: 'romperRegla'; jugador: number }
   | { tipo: 'quienesToman'; jugadores: number[] }
+  | { tipo: 'explotar'; jugador: number }
   | { tipo: 'repartir'; cantidades: Record<number, number> }
   | { tipo: 'defender'; trago: number; carta: CartaDefensa }
   | { tipo: 'continuar' }
@@ -151,12 +161,13 @@ export function crearPartida(jugadores: Pick<Jugador, 'nombre' | 'sinAlcohol' | 
   return {
     jugadores: jugadores.map((j, id) => ({
       ...j, id, siglas: siglas[id]!, posicion: 0, estrellas: 0, cartas: [], sorbos: 0, retos: 0, repartidos: 0,
+      aciertos: 0, reglasRotas: 0, bombas: 0,
     })),
     turno: 0,
     turnos: 0,
     segundos: 0,
     dado: null,
-    fase: { tipo: 'tirar' },
+    fase: { tipo: 'sorteo', elegido: null },
     doble: false,
     regla: null,
     ganador: null,
@@ -244,6 +255,11 @@ function faseDeCasilla(e: Estado, jugador: Jugador): Fase {
     case 'regalo': return darCarta(e, jugador);
     case 'grinch': return { tipo: 'grinch' };
     case 'todos': return { tipo: 'todos', indice: sacar(e, 'dinamicas', DINAMICAS.length) };
+    case 'bomba': return {
+      tipo: 'bomba',
+      tema: sacar(e, 'bomba', TEMAS_BOMBA.length),
+      mecha: MECHA.minima + azar(e, MECHA.maxima - MECHA.minima + 1),
+    };
   }
 }
 
@@ -296,7 +312,7 @@ function anotar(jugador: Jugador, sorbos: number): void {
 export function reducir(estado: Estado, accion: Accion): Estado {
   if (accion.tipo === 'reloj') {
     // Sin clonar: la fase sigue siendo la misma y la pantalla no se reinicia en cada tic.
-    return estado.fase.tipo === 'final' ? estado : { ...estado, segundos: estado.segundos + accion.segundos };
+    return estado.fase.tipo === 'final' || estado.fase.tipo === 'sorteo' ? estado : { ...estado, segundos: estado.segundos + accion.segundos };
   }
   const e = structuredClone(estado);
   return aplicar(e, accion) ? e : estado;
@@ -311,11 +327,41 @@ function elegirGanador(e: Estado, cierra: Jugador): Jugador {
   return e.jugadores.filter((j) => j.estrellas === maximo).reduce((a, b) => (b.posicion > a.posicion ? b : a));
 }
 
+export interface Premio {
+  titulo: string;
+  motivo: string;
+  ganadores: Jugador[];
+}
+
+const PREMIOS: { titulo: string; dato: 'sorbos' | 'repartidos' | 'aciertos' | 'reglasRotas' | 'bombas' | 'retos'; uno: string; varios: string }[] = [
+  { titulo: 'La esponja', dato: 'sorbos', uno: 'sorbo', varios: 'sorbos' },
+  { titulo: 'Mano suelta', dato: 'repartidos', uno: 'sorbo repartido', varios: 'sorbos repartidos' },
+  { titulo: 'Cerebrito', dato: 'aciertos', uno: 'respuesta correcta', varios: 'respuestas correctas' },
+  { titulo: 'Rompe reglas', dato: 'reglasRotas', uno: 'regla rota', varios: 'reglas rotas' },
+  { titulo: 'Mecha corta', dato: 'bombas', uno: 'bomba', varios: 'bombas' },
+  { titulo: 'Alma de la fiesta', dato: 'retos', uno: 'reto cumplido', varios: 'retos cumplidos' },
+];
+
+/** Dos empatados comparten el premio; con más empates, o si nadie sumó, no se entrega. */
+export function repartirPremios(jugadores: Jugador[]): Premio[] {
+  return PREMIOS.flatMap(({ titulo, dato, uno, varios }) => {
+    const maximo = Math.max(...jugadores.map((j) => j[dato]));
+    const ganadores = jugadores.filter((j) => j[dato] === maximo);
+    if (maximo === 0 || ganadores.length > 2) return [];
+    return [{ titulo, motivo: `${maximo} ${maximo === 1 ? uno : varios}`, ganadores }];
+  });
+}
+
 function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean {
   const actual = e.jugadores[e.turno]!;
   const { fase } = e;
 
   switch (accion.tipo) {
+    case 'sortear':
+      if (fase.tipo !== 'sorteo' || fase.elegido !== null) return false;
+      fase.elegido = azar(e, e.jugadores.length);
+      return true;
+
     case 'tirar': {
       if (fase.tipo !== 'tirar') return false;
       e.dado = azar(e, 6) + 1;
@@ -369,6 +415,7 @@ function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean
     case 'responder':
       if (fase.tipo !== 'pregunta' || fase.elegida !== null || !fase.opciones.includes(accion.opcion)) return false;
       fase.elegida = accion.opcion;
+      if (accion.opcion === 0) actual.aciertos += 1;
       return true;
 
     case 'girar':
@@ -388,6 +435,7 @@ function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean
       const culpable = e.jugadores[accion.jugador];
       if (!e.regla || !culpable || fase.tipo === 'final') return false;
       anotar(culpable, e.doble ? 2 : 1);
+      culpable.reglasRotas += 1;
       return true;
     }
 
@@ -397,6 +445,14 @@ function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean
       if (!ids.every((id) => e.jugadores[id])) return false;
       const { sorbos } = DINAMICAS[fase.indice]!;
       e.fase = beber(e, ids.map((para) => ({ para, sorbos })));
+      return true;
+    }
+
+    case 'explotar': {
+      const quemado = e.jugadores[accion.jugador];
+      if (fase.tipo !== 'bomba' || !quemado) return false;
+      quemado.bombas += 1;
+      e.fase = beber(e, [{ para: quemado.id, sorbos: SORBOS_BOMBA }]);
       return true;
     }
 
@@ -433,6 +489,11 @@ function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean
 function continuar(e: Estado, actual: Jugador): boolean {
   const { fase } = e;
   switch (fase.tipo) {
+    case 'sorteo':
+      if (fase.elegido === null) return false;
+      e.turno = fase.elegido;
+      e.fase = { tipo: 'tirar' };
+      return true;
     case 'pregunta':
       if (fase.elegida === null) return false;
       // En contenido.ts la primera opción siempre es la correcta.

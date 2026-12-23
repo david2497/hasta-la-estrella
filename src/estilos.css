@@ -82,6 +82,14 @@ h2:focus, dialog h1:focus { outline: none; }
   &:hover { background: var(--noche-hondo); box-shadow: inset 0 0 0 0.13rem var(--oro); }
 }
 
+.boton-sonido {
+  display: grid;
+  place-items: center;
+  min-width: 2.75rem;
+  svg { width: 1.4rem; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .bocina { fill: currentColor; }
+}
+
 .mesa {
   position: relative;
   padding: 0.75rem;
@@ -108,7 +116,7 @@ h2:focus, dialog h1:focus { outline: none; }
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    min-height: calc(45dvh + 5.5rem);
+    min-height: calc(45dvh + 9.2rem);
     pointer-events: none;
     h1 { font-size: clamp(1.4rem, 8vw, 2.4rem); }
   }
@@ -213,6 +221,8 @@ h2:focus, dialog h1:focus { outline: none; }
 /* Vacíos no ocupan lugar, pero siguen en el árbol de accesibilidad para que se anuncien al llenarse. */
 .error:empty, .aviso-regla:empty { position: absolute; padding: 0; }
 
+.etiqueta h2 { overflow-wrap: anywhere; }
+
 /* Botones */
 
 button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
@@ -290,7 +300,23 @@ button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulat
     -webkit-text-stroke: 0.16em var(--noche-hondo);
     paint-order: stroke fill;
   }
-  p { width: fit-content; margin-top: 0.8rem; padding: 0.5rem 0.9rem; max-width: 36ch; border-radius: 0.7rem; background: rgb(13 18 54 / 0.82); font-size: 1.1rem; font-weight: 600; }
+  p { width: fit-content; padding: 0.5rem 0.9rem; max-width: 36ch; border-radius: 0.7rem; background: rgb(13 18 54 / 0.82); font-size: 1.1rem; font-weight: 600; }
+}
+
+.portada-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-top: 0.8rem; }
+.boton-ayuda {
+  min-height: 2.75rem;
+  padding: 0 1.2rem;
+  border: 0;
+  border-radius: 2rem;
+  color: var(--noche-hondo);
+  background: var(--oro);
+  font-size: 1rem;
+  font-weight: 700;
+  pointer-events: auto;
+  &:hover { background: var(--blanco); }
+  /* Doble anillo: se distingue sobre la nieve y sobre la noche. */
+  &:focus-visible { outline-color: var(--blanco); box-shadow: 0 0 0 0.6rem var(--noche-hondo); }
 }
 
 .agregar { display: grid; gap: 0.4rem; }
@@ -573,6 +599,59 @@ input[type='text'] {
 @keyframes brindar-derecha { from { transform: translateX(14px) rotate(14deg); } }
 @keyframes aparecer { from { opacity: 0; } }
 
+.sorteo {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+  &:has(> :nth-child(2):last-child, > :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @media (min-width: 56rem) {
+    &:has(> :nth-child(4):last-child, > :nth-child(7)) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  }
+  li {
+    display: grid;
+    justify-items: center;
+    gap: 0.4rem;
+    padding: 0.6rem 0.2rem 0.5rem;
+    border: 0.15rem solid transparent;
+    border-radius: 0.9rem;
+    font-size: 0.9rem;
+    font-weight: 650;
+    line-height: 1.15;
+    text-align: center;
+    overflow-wrap: anywhere;
+  }
+  .ficha { width: 3.4rem; height: 3.4rem; margin: 0; }
+  .con-luz { border-color: var(--tinta); background: var(--oro); }
+  @media (forced-colors: active) { li:not(.con-luz) { border-color: Canvas; } }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sorteo-listo .con-luz { animation: elegida 0.8s var(--resorte); }
+}
+@keyframes elegida { from { scale: 0.8; rotate: -6deg; } }
+
+.bomba {
+  align-self: center;
+  width: 7.5rem;
+  max-height: 32dvh;
+  @media (min-width: 56rem) { width: 11rem; }
+  fill: #2a1c38;
+  text { fill: var(--papel); font: 400 19px var(--letrero); }
+}
+.mecha, .bomba-brillo { fill: none; stroke: #8a6a4a; stroke-width: 5; stroke-linecap: round; }
+.bomba-brillo { stroke: #fff; stroke-width: 4; }
+.bomba-ojo { fill: #fff; }
+.chispa { fill: var(--oro); stroke: #e8590c; stroke-width: 2.5; stroke-linejoin: round; transform-box: fill-box; transform-origin: center; }
+.estallido { fill: var(--oro); stroke: #e8590c; stroke-width: 5; stroke-linejoin: round; }
+.bomba-cuerpo { transform-box: fill-box; transform-origin: 50% 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  .bomba-encendida .bomba-cuerpo { animation: palpitar 0.5s ease-in-out infinite alternate; }
+  .chispa { animation: chisporrotear 0.5s ease-in-out infinite alternate; }
+  .bomba-explotada { animation: estallar 0.6s var(--resorte); }
+}
+@keyframes palpitar { from { rotate: -3deg; } to { rotate: 3deg; scale: 1.05; } }
+@keyframes chisporrotear { from { scale: 0.75; } to { scale: 1.2; rotate: 40deg; } }
+@keyframes estallar { from { scale: 0.2; } }
+
 .ruleta {
   width: min(100%, 19rem);
   max-height: 40dvh;
@@ -671,6 +750,16 @@ th:first-child { text-align: start; }
 thead th { font-size: 0.9rem; }
 tbody th { font-weight: 650; }
 tbody tr { border-top: 0.1rem solid var(--tinta); }
+
+.premios {
+  display: grid;
+  gap: 0.4rem;
+  ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 0.4rem; }
+  li { display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.6rem; border-radius: 0.6rem; background: var(--blanco); }
+  p { font-size: 0.9rem; line-height: 1.25; overflow-wrap: anywhere; }
+  strong { display: block; color: var(--papel); font: 400 1rem/1.2 var(--letrero); }
+}
+.premio-caras { display: flex; }
 
 /* Con pantalla ancha y grupos grandes, el botón principal debe quedar a la vista. */
 @media (min-width: 56rem) {

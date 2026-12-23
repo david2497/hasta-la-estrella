@@ -207,6 +207,40 @@ export const RETOS_SIN_ALCOHOL: string[] = [
   'Di un trabalenguas sin equivocarte',
 ];
 
+/** Temas de la bomba: cada quien dice algo que entre en el tema, así que conviene que den para muchas respuestas. */
+export const TEMAS_BOMBA: string[] = [
+  'Marcas de cerveza',
+  'Cocteles',
+  'Cosas que hay en un bar',
+  'Excusas para no ir a una fiesta',
+  'Excusas para llegar tarde',
+  'Comidas de Navidad',
+  'Cosas que cuelgan de un árbol de Navidad',
+  'Canciones navideñas',
+  'Películas de Navidad',
+  'Regalos horribles',
+  'Personajes de cuentos infantiles',
+  'Superhéroes y villanos',
+  'Películas de Disney o Pixar',
+  'Series que todos han visto',
+  'Cantantes que hacen llorar',
+  'Canciones para cantar borracho',
+  'Palabras que riman con «ratón»',
+  'Animales con cuernos o colmillos',
+  'Países que empiezan con «a» o con «e»',
+  'Capitales del mundo',
+  'Marcas de carros',
+  'Cosas que se pierden en una mudanza',
+  'Cosas que hay en una cartera o mochila',
+  'Ingredientes de una pizza',
+  'Frutas',
+  'Cosas que se dicen en una primera cita',
+  'Razones para terminar con alguien',
+  'Frases típicas de las mamás',
+  'Aplicaciones del celular',
+  'Deportes con pelota',
+];
+
 export const IDEAS_REGLA: string[] = [
   'Nadie puede decir nombres',
   'Nadie puede decir «no»',

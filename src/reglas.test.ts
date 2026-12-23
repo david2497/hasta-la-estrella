@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATEGORIAS, DINAMICAS, type CategoriaId } from './contenido.ts';
+import { CATEGORIAS, DINAMICAS, TEMAS_BOMBA, type CategoriaId } from './contenido.ts';
 import { PERSONAJES } from './dibujos.ts';
 import {
-  CASILLAS, CIUDAD, crearPartida, crearSiglas, DURACION, elegirPersonaje, MAX_JUGADORES, META, reducir, type Accion, type Carta, type Estado, type Fase,
+  CASILLAS, CIUDAD, crearPartida, crearSiglas, DURACION, elegirPersonaje, MAX_JUGADORES, META, reducir, repartirPremios, type Accion, type Carta, type Estado, type Fase,
 } from './reglas.ts';
 
 function partida(n = 3, cambios: Partial<Estado> = {}): Estado {
   const nombres = Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: false, personaje: i }));
-  return { ...crearPartida(nombres, 7), ...cambios };
+  return { ...crearPartida(nombres, 7), fase: { tipo: 'tirar' }, ...cambios };
 }
 
 function conCartas(e: Estado, jugador: number, ...cartas: Carta[]): Estado {
@@ -199,6 +199,57 @@ test('el reloj suma sin tocar la fase y se detiene al final', () => {
   assert.equal(reducir(fin, { tipo: 'reloj', segundos: 5 }), fin);
 });
 
+test('el sorteo decide quién empieza y no gasta reloj', () => {
+  const empiezan = new Set<number>();
+  for (let semilla = 1; semilla <= 60; semilla++) {
+    const inicio = crearPartida(partida(4).jugadores, semilla);
+    assert.equal(reducir(inicio, { tipo: 'continuar' }), inicio);
+    assert.equal(reducir(inicio, { tipo: 'reloj', segundos: 5 }), inicio);
+    const sorteado = reducir(inicio, { tipo: 'sortear' });
+    const { elegido } = esFase(sorteado, 'sorteo');
+    assert.equal(reducir(sorteado, { tipo: 'sortear' }), sorteado);
+    const e = reducir(sorteado, { tipo: 'continuar' });
+    esFase(e, 'tirar');
+    assert.equal(e.turno, elegido);
+    empiezan.add(e.turno);
+  }
+  assert.deepEqual([...empiezan].sort(), [0, 1, 2, 3]);
+});
+
+test('la bomba arde un rato al azar y castiga a quien le explota', () => {
+  const casilla = CASILLAS.indexOf('bomba') + 1;
+  const mechas = new Set<number>();
+  for (let semilla = 1; semilla <= 300; semilla++) {
+    const inicio = partida(3, { semilla });
+    // Desde la casilla anterior, solo un 1 cae en la bomba.
+    inicio.jugadores[0]!.posicion = casilla - 1;
+    const e = reducir(inicio, { tipo: 'tirar' });
+    if (e.dado !== 1) continue;
+    const { mecha, tema } = esFase(e, 'bomba');
+    assert.ok(mecha >= 20 && mecha <= 45 && TEMAS_BOMBA[tema]);
+    mechas.add(mecha);
+  }
+  assert.ok(mechas.size > 10);
+
+  const encendida = partida(3, { fase: { tipo: 'bomba', tema: 0, mecha: 20 } });
+  assert.equal(reducir(encendida, { tipo: 'explotar', jugador: 9 }), encendida);
+  const e = reducir(encendida, { tipo: 'explotar', jugador: 2 });
+  assert.deepEqual(esFase(e, 'beber').tragos.map((t) => [t.para, t.sorbos, t.de]), [[2, 2, null]]);
+  assert.equal(e.jugadores[2]!.bombas, 1);
+});
+
+test('los premios se comparten entre dos y no salen con más empates ni en cero', () => {
+  const { jugadores } = partida(4);
+  assert.deepEqual(repartirPremios(jugadores), []);
+  jugadores[1]!.sorbos = 9;
+  jugadores[0]!.bombas = jugadores[2]!.bombas = 1;
+  for (const i of [0, 1, 2]) jugadores[i]!.aciertos = 3;
+  assert.deepEqual(
+    repartirPremios(jugadores).map((p) => [p.titulo, p.motivo, p.ganadores.map((j) => j.id)]),
+    [['La esponja', '9 sorbos', [1]], ['Mecha corta', '1 bomba', [0, 2]]],
+  );
+});
+
 test('las preguntas no se repiten hasta agotar la categoría', () => {
   let e = partida(3, { fase: { tipo: 'categoria' } });
   const vistas = new Set<number>();
@@ -223,6 +274,7 @@ function jugarSola(n: number, semilla: number): Estado {
     let accion: Accion = { tipo: 'continuar' };
     switch (fase.tipo) {
       case 'final': return e;
+      case 'sorteo': if (fase.elegido === null) accion = { tipo: 'sortear' }; break;
       case 'tirar': {
         const carta = e.jugadores[turno]!.cartas.find((c) => c === 'brindis' || c === 'intercambio' || (c === 'doble' && !e.doble));
         if (!carta) e = reducir(e, { tipo: 'reloj', segundos: 48 });
@@ -234,6 +286,7 @@ function jugarSola(n: number, semilla: number): Estado {
       case 'ruleta': if (fase.resultado === null) accion = { tipo: 'girar' }; break;
       case 'grinch': accion = { tipo: 'ponerRegla', texto: 'x' }; break;
       case 'todos': accion = { tipo: 'quienesToman', jugadores: DINAMICAS[fase.indice]!.tipo === 'nunca' ? [turno, otro] : [otro] }; break;
+      case 'bomba': accion = { tipo: 'explotar', jugador: al(n) }; break;
       case 'repartir': accion = { tipo: 'repartir', cantidades: { [otro]: fase.sorbos } }; break;
     }
     const siguiente = reducir(e, accion);
