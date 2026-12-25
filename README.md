@@ -17,7 +17,11 @@ Cada quien elige el suyo al registrarse; solo cambia la apariencia, no hay venta
 
 ## El tablero en 3D
 
-El árbol se dibuja con [Three.js](https://threejs.org) y todas las figuras están hechas con código, en [src/escena](src/escena). La calidad baja sola si el equipo no alcanza. Si el dispositivo no soporta 3D, o alguien pulsa «Ver en 2D», se usa el tablero plano. «Pausar» detiene la nieve y las luces, y el movimiento reducido del sistema se respeta desde el inicio.
+El árbol se dibuja con [Three.js](https://threejs.org) y todas las figuras están hechas con código, en [src/escena](src/escena). La calidad baja sola si el equipo no alcanza. Si el dispositivo no soporta 3D, un aviso ofrece reintentar y la partida sigue sin tablero, con el panel y el marcador. «Pausar» detiene la nieve y las luces, y el movimiento reducido del sistema se respeta desde el inicio.
+
+## Colores
+
+Los de las casillas y personajes están en [src/dibujos.ts](src/dibujos.ts); los de las pantallas, al inicio de [src/estilos.css](src/estilos.css) y en las reglas `data-fase` de `.etiqueta`.
 
 ## Sonido
 
@@ -27,7 +31,9 @@ Los efectos se generan con código en [src/sonido.ts](src/sonido.ts); no hay arc
 
 Todo el texto está en [src/contenido.ts](src/contenido.ts). La lista `NOSOTROS` es para las anécdotas del grupo; la categoría aparece sola cuando tiene al menos una pregunta. En cada pregunta, la primera opción es la correcta.
 
-Los temas de la bomba están en `TEMAS_BOMBA`, en el mismo archivo.
+Hay 30 segundos para responder; se cambian con `SEGUNDOS_PREGUNTA`, en [src/reglas.ts](src/reglas.ts).
+
+Los temas de la bomba están en `TEMAS_BOMBA` y las ideas de reglas del Grinch en `IDEAS_REGLA`, en el mismo archivo.
 
 Si cambian la cantidad de preguntas, la partida guardada se descarta.
 

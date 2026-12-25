@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Escenario } from './Escenario.tsx';
-import { cargar, guardar, leerPreferencia } from './guardado.ts';
+import { cargar, guardar } from './guardado.ts';
 import { Juego } from './Juego.tsx';
 import { Registro, type Participante } from './Registro.tsx';
 import { crearPartida, reducir, type Accion, type Estado } from './reglas.ts';
@@ -11,7 +11,6 @@ export function App() {
   const [grupo, setGrupo] = useState<Participante[]>(() => estado?.jugadores ?? []);
   const [partida, setPartida] = useState(0);
   const [vista, setVista] = useState<Vista | null>(null);
-  const [plano, setPlano] = useState(() => leerPreferencia('plano') ?? false);
 
   useEffect(() => guardar(estado), [estado]);
 
@@ -29,12 +28,11 @@ export function App() {
 
   return (
     <>
-      <Escenario vista={vista} plano={plano} onPlano={setPlano} />
+      <Escenario vista={vista} />
       {estado ? (
         <Juego
           key={partida}
           estado={estado}
-          plano={plano}
           mostrar={setVista}
           enviar={enviar}
           onRevancha={() => empezar(grupo)}

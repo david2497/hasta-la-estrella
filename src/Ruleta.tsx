@@ -4,7 +4,7 @@ import { RULETA } from './reglas.ts';
 import { sonar } from './sonido.ts';
 
 const GAJO = 360 / RULETA.length;
-const COLORES = ['#ffc83d', '#ff9fb4', '#9fdcf5', '#b6e3a1'];
+const COLORES = ['#ffc61a', '#ff7da0', '#5fd0ff', '#8be84f'];
 const DURACION = 3200;
 
 const BOMBILLAS = Array.from({ length: 24 }, (_, i) => (i * Math.PI) / 12);

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CATEGORIAS, DINAMICAS, IDEAS_REGLA, TEMAS_BOMBA, TIPOS_DINAMICA, type CategoriaId } from './contenido.ts';
-import { estrellas, Ficha, sinMovimiento, sorbos, Titulo } from './piezas.tsx';
+import { cartas, estrellas, Ficha, IconoCasilla, sinMovimiento, sorbos, Titulo } from './piezas.tsx';
 import {
-  CARTAS, MAX_REGLA, META, repartirPremios, RULETA, SORBOS_BOMBA,
+  CARTAS, MAX_REGLA, META, repartirPremios, RULETA, SEGUNDOS_PREGUNTA, SORBOS_BOMBA,
   type Accion, type Carta, type CartaDefensa, type Estado, type Fase, type Jugador,
 } from './reglas.ts';
 import { Ruleta } from './Ruleta.tsx';
@@ -27,7 +27,7 @@ export function Panel(props: Props) {
     case 'categoria': return <ElegirCategoria {...props} />;
     case 'pregunta': return <Responder {...props} fase={fase} />;
     case 'ruleta': return <Girar {...props} fase={fase} />;
-    case 'regalo': return <Regalo {...props} fase={fase} />;
+    case 'regalo': return <Regalo key={`${fase.carta}-${fase.de}`} {...props} fase={fase} />;
     case 'grinch': return <Grinch {...props} />;
     case 'todos': return <Todos {...props} fase={fase} />;
     case 'bomba': return <Bomba {...props} fase={fase} />;
@@ -37,14 +37,78 @@ export function Panel(props: Props) {
   }
 }
 
-const deTurno = (estado: Estado) => estado.jugadores[estado.turno]!;
+/** Quien iba a tocar la pantalla justo al terminar el tiempo no debe pulsar algo sin querer. */
+const ESPERA_TIEMPO = 700;
+/** Con una ventana abierta o la página oculta los contadores esperan: nadie vería el final. */
+const enPausa = () => document.hidden || document.querySelector('dialog[open]') !== null;
 
-function BotonJugador({ jugador, ...resto }: { jugador: Jugador; onClick: () => void; 'aria-pressed'?: boolean }) {
+/** En pantallas bajas, sube la etiqueta para que se vean todas las opciones. */
+function mostrarEtiqueta(dentro: Element) {
+  dentro.closest('.etiqueta')?.scrollIntoView({ block: 'nearest', behavior: sinMovimiento() ? 'auto' : 'smooth' });
+}
+
+const deTurno = (estado: Estado) => estado.jugadores[estado.turno]!;
+const siguienteDe = ({ jugadores, turno }: Estado) => jugadores[(turno + 1) % jugadores.length]!;
+
+function BotonJugador({ jugador, children, ...resto }: { jugador: Jugador; onClick: () => void; 'aria-pressed'?: boolean; children?: ReactNode }) {
   return (
     <button type="button" className="opcion opcion-jugador" {...resto}>
       <Ficha jugador={jugador} />
-      {jugador.nombre}
+      <span>{jugador.nombre}{children}</span>
     </button>
+  );
+}
+
+const hayQueRobar = ({ jugadores, turno }: Estado) => jugadores.some((j) => j.id !== turno && j.cartas.length > 0);
+
+/** A quién se le juega una carta y, si es «Robar», cuál de las suyas se lleva. */
+function ElegirObjetivo({ estado, enviar, carta, onVolver }: Pick<Props, 'estado' | 'enviar'> & { carta: Carta; onVolver: () => void }) {
+  const otros = estado.jugadores.filter((j) => j.id !== estado.turno && (carta !== 'robar' || j.cartas.length > 0));
+  const [victima, setVictima] = useState<Jugador | null>(null);
+
+  if (victima) {
+    return (
+      <>
+        <Titulo key="cual">¿Qué carta le robas a {victima.nombre}?</Titulo>
+        <div className="opciones-carta">
+          {[...new Set(victima.cartas)].map((robada) => (
+            <button
+              key={robada}
+              type="button"
+              className="opcion"
+              onClick={(evento) => {
+                // El segundo toque de un doble toque sobre el nombre no elige carta.
+                if (evento.detail > 1) return;
+                enviar({ tipo: 'jugarCarta', carta, objetivo: victima.id, robada });
+                onVolver();
+              }}
+            >
+              <strong>{CARTAS[robada].nombre}</strong>
+              <small>{CARTAS[robada].descripcion}</small>
+            </button>
+          ))}
+        </div>
+        <button type="button" className="secundario" onClick={() => setVictima(null)}>Elegir a otra persona</button>
+      </>
+    );
+  }
+  return (
+    <>
+      <Titulo key="objetivo">{CARTAS[carta].nombre}: ¿a quién?</Titulo>
+      <p>{CARTAS[carta].descripcion}</p>
+      <div className="opciones">
+        {otros.map((j) => (
+          <BotonJugador key={j.id} jugador={j} onClick={() => {
+            if (carta === 'robar') return setVictima(j);
+            enviar({ tipo: 'jugarCarta', carta, objetivo: j.id });
+            onVolver();
+          }}>
+            {carta === 'robar' && ` (${cartas(j.cartas.length)})`}
+          </BotonJugador>
+        ))}
+      </div>
+      <button type="button" className="secundario" onClick={onVolver}>Mejor no</button>
+    </>
   );
 }
 
@@ -106,24 +170,7 @@ function Tirar({ estado, enviar }: Props) {
   const actual = deTurno(estado);
   const [eligiendo, setEligiendo] = useState<Carta | null>(null);
 
-  if (eligiendo) {
-    return (
-      <>
-        <Titulo key="objetivo">{CARTAS[eligiendo].nombre}: ¿a quién?</Titulo>
-        <p>{CARTAS[eligiendo].descripcion}</p>
-        <div className="opciones">
-          {estado.jugadores.filter((j) => j.id !== actual.id).map((j) => (
-            <BotonJugador
-              key={j.id}
-              jugador={j}
-              onClick={() => { enviar({ tipo: 'jugarCarta', carta: eligiendo, objetivo: j.id }); setEligiendo(null); }}
-            />
-          ))}
-        </div>
-        <button type="button" className="secundario" onClick={() => setEligiendo(null)}>Mejor no</button>
-      </>
-    );
-  }
+  if (eligiendo) return <ElegirObjetivo estado={estado} enviar={enviar} carta={eligiendo} onVolver={() => setEligiendo(null)} />;
 
   const faltan = META - actual.posicion;
   return (
@@ -138,7 +185,7 @@ function Tirar({ estado, enviar }: Props) {
           <ul>
             {actual.cartas.map((carta, i) => {
               const { nombre, descripcion, defensa } = CARTAS[carta];
-              const inutil = defensa || (carta === 'doble' && estado.doble);
+              const inutil = defensa || (carta === 'doble' && estado.doble) || (carta === 'robar' && !hayQueRobar(estado));
               return (
                 <li key={i}>
                   <div>
@@ -191,18 +238,66 @@ function ElegirCategoria({ estado, enviar }: Props) {
   );
 }
 
+/** Segundos finales, con aviso y tictac. */
+const APURO = 5;
+
+function Contador({ onAgotado, children }: { onAgotado: () => void; children: ReactNode }) {
+  const [quedan, setQuedan] = useState(SEGUNDOS_PREGUNTA);
+  const ref = useRef<HTMLDivElement>(null);
+  // En un celular bajo las opciones quedarían fuera de la vista mientras corre el tiempo.
+  useEffect(() => mostrarEtiqueta(ref.current!), []);
+  useEffect(() => {
+    let falta = SEGUNDOS_PREGUNTA;
+    const reloj = setInterval(() => {
+      if (enPausa()) return;
+      falta -= 1;
+      setQuedan(falta);
+      if (falta === 0) {
+        clearInterval(reloj);
+        onAgotado();
+      } else if (falta <= APURO) sonar('tic');
+    }, 1000);
+    return () => clearInterval(reloj);
+  }, []);
+
+  return (
+    <div ref={ref} className={quedan <= APURO ? 'contador contador-apuro' : 'contador'}>
+      {children}
+      <span key={quedan} className="segundos" aria-hidden="true">{quedan}</span>
+      <progress max={SEGUNDOS_PREGUNTA} value={quedan} aria-hidden="true" />
+      <span className="oculto">{`Quedan ${quedan} segundos para responder`}</span>
+      <span className="oculto" role="status">{quedan <= APURO && `Quedan ${APURO} segundos`}</span>
+    </div>
+  );
+}
+
 function Responder({ estado, enviar, fase }: DeFase<'pregunta'>) {
-  const { texto, opciones } = CATEGORIAS[fase.categoria].preguntas[fase.indice]!;
+  const { nombre: categoria, preguntas } = CATEGORIAS[fase.categoria];
+  const { texto, opciones } = preguntas[fase.indice]!;
   const { nombre } = deTurno(estado);
+  const agotadoEn = useRef(0);
+  const cabecera = <p className="categoria"><IconoCasilla tipo="pregunta" /> {categoria}</p>;
 
   if (fase.elegida !== null) {
     const acierto = fase.elegida === 0;
+    const sinTiempo = fase.elegida === 'tiempo';
     return (
       <>
-        <Titulo key="resultado">{acierto ? '¡Correcto!' : 'No era esa'}</Titulo>
+        {cabecera}
+        <Titulo key="resultado">{acierto ? '¡Correcto!' : sinTiempo ? '¡Se acabó el tiempo!' : 'No era esa'}</Titulo>
         <p className="enunciado">{texto}</p>
-        <p className={acierto ? 'respuesta respuesta-bien' : 'respuesta respuesta-mal'}>{opciones[0]}</p>
-        <button type="button" className="principal" onClick={() => enviar({ tipo: 'continuar' })}>
+        {fase.elegida === 'tiempo' ? <p>{nombre} no respondió.</p> : (
+          <p>
+            {nombre} respondió:
+            <strong className={acierto ? 'respuesta respuesta-bien' : 'respuesta respuesta-mal'}>{opciones[fase.elegida]}</strong>
+          </p>
+        )}
+        {!acierto && <p>La correcta era: <strong className="respuesta respuesta-bien">{opciones[0]}</strong></p>}
+        <button
+          type="button"
+          className="principal"
+          onClick={() => { if (performance.now() - agotadoEn.current > ESPERA_TIEMPO) enviar({ tipo: 'continuar' }); }}
+        >
           {acierto ? `Repartir ${sorbos(fase.apuesta)}` : 'Aceptar el castigo'}
         </button>
       </>
@@ -210,8 +305,11 @@ function Responder({ estado, enviar, fase }: DeFase<'pregunta'>) {
   }
   return (
     <>
+      <Contador onAgotado={() => { sonar('fallo'); agotadoEn.current = performance.now(); enviar({ tipo: 'agotarTiempo' }); }}>
+        {cabecera}
+      </Contador>
       <Titulo key="pregunta">{texto}</Titulo>
-      <p>{nombre} apostó {sorbos(fase.apuesta)}. Solo responde {nombre}.</p>
+      <p>Solo responde {nombre}. Apostó {sorbos(fase.apuesta)}.<span className="oculto"> Categoría: {categoria}. Tiene {SEGUNDOS_PREGUNTA} segundos.</span></p>
       <div className="opciones">
         {fase.opciones.map((opcion) => (
           <button key={opcion} type="button" className="opcion" onClick={() => { sonar(opcion === 0 ? 'acierto' : 'fallo'); enviar({ tipo: 'responder', opcion }); }}>
@@ -238,18 +336,35 @@ function Girar({ estado, enviar, fase }: DeFase<'ruleta'>) {
 }
 
 function Regalo({ estado, enviar, fase }: DeFase<'regalo'>) {
-  const { nombre, descripcion, defensa } = CARTAS[fase.carta];
+  const { carta, de, antesDeTirar } = fase;
+  const { nombre, descripcion, defensa } = CARTAS[carta];
+  const [eligiendo, setEligiendo] = useState(false);
   useEffect(() => sonar('carta'), []);
+
+  if (eligiendo) return <ElegirObjetivo estado={estado} enviar={enviar} carta={carta} onVolver={() => setEligiendo(false)} />;
+
+  const victima = de === undefined ? undefined : estado.jugadores[de]!;
+  const sinVictimas = carta === 'robar' && !hayQueRobar(estado);
+  const alMomento = !defensa && !antesDeTirar && !sinVictimas;
   return (
     <>
-      <Titulo>Regalo para {deTurno(estado).nombre}</Titulo>
-      <div className="caja" aria-hidden="true"><span className="caja-fondo" /><span className="caja-tapa" /></div>
+      <Titulo key="regalo">{victima ? `${deTurno(estado).nombre} le robó a ${victima.nombre}` : `Regalo para ${deTurno(estado).nombre}`}</Titulo>
+      {!victima && <div className="caja" aria-hidden="true"><span className="caja-fondo" /><span className="caja-tapa" /></div>}
       <div className="carta carta-sale">
         <strong>{nombre}</strong>
         <p>{descripcion}</p>
       </div>
-      <p>{defensa ? 'Úsala cuando te toque tomar.' : 'Úsala al empezar tu turno, antes de tirar.'}</p>
-      <button type="button" className="principal" onClick={() => enviar({ tipo: 'continuar' })}>Guardar la carta</button>
+      {defensa && <p>Úsala cuando te toque tomar.</p>}
+      {sinVictimas && <p>Nadie más tiene cartas por ahora: guárdala para otro turno.</p>}
+      {alMomento && <p>{carta === 'doble' ? `Úsala ahora y el turno de ${siguienteDe(estado).nombre} vale doble, o guárdala para uno tuyo.` : 'Úsala ahora o guárdala para el inicio de otro turno.'}</p>}
+      <div className="fila">
+        {alMomento && (
+          <button type="button" className="principal" onClick={() => (carta === 'doble' ? enviar({ tipo: 'jugarCarta', carta }) : setEligiendo(true))}>Usar ahora</button>
+        )}
+        <button type="button" className={alMomento ? 'secundario' : 'principal'} onClick={() => enviar({ tipo: 'continuar' })}>
+          {antesDeTirar ? 'Seguir con el turno' : 'Guardar la carta'}
+        </button>
+      </div>
     </>
   );
 }
@@ -358,48 +473,96 @@ const ESTALLIDO = Array.from({ length: 28 }, (_, i) => {
 }).join(' ');
 
 const TICTAC = 500;
-/** Quien señalaba la pantalla al explotar no debe elegir a alguien sin querer. */
-const ESPERA_EXPLOSION = 700;
+const LISTA = new Intl.ListFormat('es');
 
 function Bomba({ estado, enviar, fase }: DeFase<'bomba'>) {
-  const [momento, setMomento] = useState<'lista' | 'encendida' | 'explotada'>('lista');
-  const explotoEn = useRef(0);
+  const [momento, setMomento] = useState<'lista' | 'encendida' | 'explotada' | 'corregir'>('lista');
+  const [fuera, setFuera] = useState<number[]>([]);
+  const falta = useRef(fase.mecha * 1000);
+  const cambioEn = useRef(0);
+  const nombres = useRef<HTMLDivElement>(null);
   const tema = TEMAS_BOMBA[fase.tema % TEMAS_BOMBA.length]!;
   const { nombre } = deTurno(estado);
+  const siguen = estado.jugadores.filter((j) => !fuera.includes(j.id));
+  // Con una sola persona en juego ya no hay a quién pasarle la bomba.
+  const sola = siguen.length === 1;
+  const castigo = `${sorbos(SORBOS_BOMBA * (estado.doble ? 2 : 1))}${estado.jugadores.some((j) => j.sinAlcohol) ? ' o un reto' : ''}`;
 
   // La mecha no da pistas de cuánto le falta: el tictac siempre va al mismo ritmo.
   useEffect(() => {
-    if (momento !== 'encendida') return;
+    if (momento !== 'encendida' || sola) return;
     sonar('tic', 0.4);
-    let falta = fase.mecha * 1000;
     const reloj = setInterval(() => {
-      // Con una ventana abierta o la página oculta la mecha espera: nadie vería la explosión.
-      if (document.hidden || document.querySelector('dialog[open]')) return;
-      falta -= TICTAC;
-      if (falta > 0) return sonar('tic', 0.4);
+      if (enPausa()) return;
+      falta.current -= TICTAC;
+      if (falta.current > 0) return sonar('tic', 0.4);
       sonar('explosion');
-      explotoEn.current = performance.now();
+      cambioEn.current = performance.now();
       setMomento('explotada');
     }, TICTAC);
     return () => clearInterval(reloj);
-  }, [momento, fase.mecha]);
+  }, [momento, sola]);
+
+  useEffect(() => { if (momento === 'encendida') mostrarEtiqueta(nombres.current!); }, [momento]);
+
+  // Un toque que iba a la pantalla anterior no debe confirmar los tragos.
+  function explotar(jugador: number | null) {
+    if (performance.now() - cambioEn.current > ESPERA_TIEMPO) enviar({ tipo: 'explotar', jugador, fuera });
+  }
+
+  function alternar(id: number) {
+    cambioEn.current = performance.now();
+    if (fuera.includes(id)) return setFuera(fuera.filter((otro) => otro !== id));
+    // Después de explotar, tiene que quedar alguien a quien le explotó.
+    if (sola) return;
+    sonar('fallo');
+    setFuera([...fuera, id]);
+  }
+
+  const marcas = (
+    <div ref={nombres} className="opciones" role="group" aria-label="¿Quién quedó fuera?">
+      {estado.jugadores.map((j) => (
+        <BotonJugador key={j.id} jugador={j} aria-pressed={fuera.includes(j.id)} onClick={() => alternar(j.id)}>
+          {fuera.includes(j.id) && <small aria-hidden="true"> Fuera</small>}
+        </BotonJugador>
+      ))}
+    </div>
+  );
+
+  if (momento === 'corregir') {
+    return (
+      <>
+        <Titulo key="corregir">¿Quiénes quedaron fuera?</Titulo>
+        <p>Toquen a quien haya que agregar o quitar. A quien le explotó la bomba se elige después.</p>
+        {marcas}
+        <button type="button" className="principal" onClick={() => { cambioEn.current = performance.now(); setMomento('explotada'); }}>Listo</button>
+      </>
+    );
+  }
 
   if (momento === 'explotada') {
     return (
       <>
         <DibujoBomba momento={momento} />
         <Titulo key="explotada">¿A quién le explotó?</Titulo>
-        <p>Toma {sorbos(SORBOS_BOMBA * (estado.doble ? 2 : 1))}{estado.jugadores.some((j) => j.sinAlcohol) && ' o cumple un reto'}. El tema era: {tema}.</p>
+        <p>Toma {castigo}{fuera.length > 0 && `, igual que ${LISTA.format(fuera.map((id) => estado.jugadores[id]!.nombre))}`}. El tema era: {tema}.</p>
         <div className="opciones">
-          {estado.jugadores.map((j) => (
-            <BotonJugador
-              key={j.id}
-              jugador={j}
-              onClick={() => {
-                if (performance.now() - explotoEn.current > ESPERA_EXPLOSION) enviar({ tipo: 'explotar', jugador: j.id });
-              }}
-            />
+          {siguen.map((j) => (
+            <BotonJugador key={j.id} jugador={j} onClick={() => explotar(j.id)} />
           ))}
+        </div>
+        <button type="button" className="secundario" onClick={() => setMomento('corregir')}>Corregir quién quedó fuera</button>
+      </>
+    );
+  }
+  if (momento === 'encendida' && sola) {
+    return (
+      <>
+        <Titulo key="sola">¡{siguen[0]!.nombre} se salva!</Titulo>
+        <p>Es la única persona que no perdió: la bomba se apaga y los demás toman {castigo}.</p>
+        <div className="fila">
+          <button type="button" className="principal" onClick={() => explotar(null)}>Que tomen los demás</button>
+          <button type="button" className="secundario" onClick={() => setFuera(fuera.slice(0, -1))}>Deshacer el último</button>
         </div>
       </>
     );
@@ -409,7 +572,8 @@ function Bomba({ estado, enviar, fase }: DeFase<'bomba'>) {
       <>
         <DibujoBomba momento={momento} />
         <Titulo key="encendida">{tema}</Titulo>
-        <p>Empieza {nombre} y siguen en orden de turnos. Quien se trabe no pasa la bomba hasta decir algo nuevo.</p>
+        <p>Empieza {nombre}. Toquen a quien repita o se trabe: queda fuera y la bomba sigue.</p>
+        {marcas}
       </>
     );
   }
@@ -418,7 +582,7 @@ function Bomba({ estado, enviar, fase }: DeFase<'bomba'>) {
       <Titulo key="lista">Bomba para todos</Titulo>
       <DibujoBomba momento={momento} />
       <p className="enunciado">Tema: {tema}</p>
-      <p>Por turnos, cada quien dice en voz alta algo del tema, sin repetir. Empieza {nombre}. Nadie sabe cuándo explota.</p>
+      <p>Por turnos, cada quien dice en voz alta algo del tema. Empieza {nombre}. Quien repita o se trabe queda fuera, y al explotar toman todos los que perdieron.</p>
       <button type="button" className="principal" onClick={() => setMomento('encendida')}>Encender la mecha</button>
     </>
   );

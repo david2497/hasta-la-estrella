@@ -2,23 +2,23 @@ import type { TipoCasilla } from './reglas.ts';
 
 /** El orden es el índice que guarda cada jugador, el de las figuras 3D y el de las caras. */
 export const PERSONAJES = [
-  { nombre: 'Santa', color: '#ff8a9a' },
-  { nombre: 'Reno', color: '#7be0ad' },
-  { nombre: 'Muñeco de nieve', color: '#f4f4f4' },
-  { nombre: 'Pingüino', color: '#5cc8ff' },
-  { nombre: 'Galleta de jengibre', color: '#ff9a52' },
-  { nombre: 'Duende', color: '#c3e84f' },
-  { nombre: 'Pavo', color: '#c9a2ff' },
-  { nombre: 'Tarro de cerveza', color: '#ffd23f' },
+  { nombre: 'Santa', color: '#ff6b86' },
+  { nombre: 'Reno', color: '#3fe39a' },
+  { nombre: 'Muñeco de nieve', color: '#ffffff' },
+  { nombre: 'Pingüino', color: '#38bdff' },
+  { nombre: 'Galleta de jengibre', color: '#ff8a2b' },
+  { nombre: 'Duende', color: '#bdf21f' },
+  { nombre: 'Pavo', color: '#c084ff' },
+  { nombre: 'Tarro de cerveza', color: '#ffd21a' },
 ] as const;
 
 export const COLORES_CASILLA: Record<TipoCasilla, string> = {
-  pregunta: '#d42a48',
-  ruleta: '#7b3fa0',
-  regalo: '#1b6ca8',
-  grinch: '#4f7a12',
-  todos: '#b84a05',
-  bomba: '#3a2b4d',
+  pregunta: '#eb1748',
+  ruleta: '#8f2be0',
+  regalo: '#0a78e6',
+  grinch: '#3a8a00',
+  todos: '#d65200',
+  bomba: '#3d1a8f',
 };
 
 /** Trazos centrados en 0,0 y de unas 30 unidades. La pregunta no tiene: es una letra. */

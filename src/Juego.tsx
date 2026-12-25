@@ -1,17 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { Ayuda } from './Ayuda.tsx';
 import { Panel } from './Panel.tsx';
-import { Dado, Dialogo, estrellas, Ficha, sinMovimiento, sorbos, Titulo } from './piezas.tsx';
+import { cartas, Dialogo, estrellas, Ficha, sinMovimiento, sorbos, Titulo } from './piezas.tsx';
 import {
   CIUDAD, DURACION, esUltimaSubida, META,
   type Accion, type Estado,
 } from './reglas.ts';
+import { PERSONAJES } from './dibujos.ts';
 import { sonar } from './sonido.ts';
 import type { Vista } from './vista.ts';
 
 interface Props {
   estado: Estado;
-  plano: boolean;
   mostrar: (vista: Vista) => void;
   enviar: (accion: Accion) => void;
   onRevancha: () => void;
@@ -22,9 +22,9 @@ const ESPERA_DOBLE_TOQUE = 350;
 /** Cada cuántos segundos avanza el reloj. */
 const TIC = 5;
 
-/** Milisegundos que rueda el dado y que dura cada salto; en 3D van al paso de la escena. */
-const TIEMPOS_2D = { rodar: 900, saltar: 260 };
-const TIEMPOS_3D = { rodar: 1350, saltar: 430 };
+/** Milisegundos que rueda el dado y que dura cada salto, al paso de la escena. */
+const RODAR = 1350;
+const SALTAR = 430;
 /** Segundos que dura la bajada; igual que en la escena. */
 const TRINEO = 2.6;
 /** Milisegundos para leer el número antes de que la ficha se mueva; sin animaciones hace falta más. */
@@ -56,8 +56,7 @@ function usePantallaEncendida() {
 }
 
 /** Primero rueda el dado y luego las fichas avanzan casilla por casilla hasta su posición real. */
-function useAvance({ jugadores, turnos, dado }: Estado, plano: boolean) {
-  const { rodar, saltar } = plano ? TIEMPOS_2D : TIEMPOS_3D;
+function useAvance({ jugadores, turnos, dado }: Estado) {
   const [visibles, setVisibles] = useState(() => jugadores.map((j) => j.posicion));
   const tirada = dado === null ? null : turnos;
   const [tiradaVista, setTiradaVista] = useState(tirada);
@@ -70,13 +69,13 @@ function useAvance({ jugadores, turnos, dado }: Estado, plano: boolean) {
   useEffect(() => {
     if (!girando) return;
     const directo = sinMovimiento();
-    const parada = directo ? 0 : rodar;
+    const parada = directo ? 0 : RODAR;
     const relojes = [
       setTimeout(() => setTiradaParada(tirada), parada),
       setTimeout(() => setTiradaVista(tirada), parada + (directo ? LECTURA_SIN_MOVIMIENTO : LECTURA)),
     ];
     return () => relojes.forEach(clearTimeout);
-  }, [girando, tirada, rodar]);
+  }, [girando, tirada]);
 
   useEffect(() => {
     if (girando || !moviendo) return;
@@ -90,23 +89,23 @@ function useAvance({ jugadores, turnos, dado }: Estado, plano: boolean) {
         }));
         setEnElAire(!directo);
       },
-      directo ? 0 : saltar,
+      directo ? 0 : SALTAR,
     );
     return () => clearTimeout(reloj);
-  }, [girando, moviendo, visibles, jugadores, saltar]);
+  }, [girando, moviendo, visibles, jugadores]);
 
   useEffect(() => {
     if (moviendo || !enElAire) return;
-    const reloj = setTimeout(() => setEnElAire(false), saltar);
+    const reloj = setTimeout(() => setEnElAire(false), SALTAR);
     return () => clearTimeout(reloj);
-  }, [moviendo, enElAire, saltar]);
+  }, [moviendo, enElAire]);
 
   return { visibles, girando, rodando: tirada !== tiradaParada, moviendo: moviendo || enElAire };
 }
 
-export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: Props) {
+export function Juego({ estado, mostrar, enviar, onRevancha, onSalir }: Props) {
   usePantallaEncendida();
-  const { visibles, girando, rodando, moviendo } = useAvance(estado, plano);
+  const { visibles, girando, rodando, moviendo } = useAvance(estado);
   const [dialogo, setDialogo] = useState<'ayuda' | 'salir' | 'regla' | null>(null);
   const [aviso, setAviso] = useState('');
   const { jugadores, turno, turnos, fase, regla, dado } = estado;
@@ -137,10 +136,10 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
     if (saltos.length === 0) return;
     const bajada = saltos.some(([antes, ahora]) => antes === META && ahora === CIUDAD);
     if (!bajada) sonar('paso');
-    else if (!sinMovimiento()) sonar('trineo', plano ? 0.8 : TRINEO);
+    else if (!sinMovimiento()) sonar('trineo', TRINEO);
   }, [visibles]);
   useEffect(() => {
-    if (girando) sonar('dado', sinMovimiento() ? 0 : (plano ? TIEMPOS_2D : TIEMPOS_3D).rodar / 1000);
+    if (girando) sonar('dado', sinMovimiento() ? 0 : RODAR / 1000);
   }, [girando]);
   useEffect(() => { if (ultimaSubida) sonar('ultima'); }, [ultimaSubida]);
 
@@ -199,10 +198,9 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
         )}
 
         <div className="colgante" key={`${turnos}-${avanzando ? 'dado' : fase.tipo}`} onClickCapture={ignorarDobleToque}>
-          <section className="etiqueta">
+          <section className="etiqueta" data-fase={avanzando ? 'tirar' : fase.tipo}>
           {avanzando ? (
             <div className="tirada">
-              {plano && <Dado valor={dado} girando={rodando} />}
               {rodando
                 ? <Titulo key="rueda">{actual.nombre} tira el dado</Titulo>
                 : <Titulo key="saca">{actual.nombre} sacó <span className="numero-dado">{dado}</span></Titulo>}
@@ -225,10 +223,10 @@ export function Juego({ estado, plano, mostrar, enviar, onRevancha, onSalir }: P
               </span>
               <span className="marcador-datos">
                 {j.sinAlcohol ? `${j.retos} ${j.retos === 1 ? 'reto' : 'retos'}` : sorbos(j.sorbos)}
-                {j.cartas.length > 0 && `, ${j.cartas.length} ${j.cartas.length === 1 ? 'carta' : 'cartas'}`}
+                {j.cartas.length > 0 && `, ${cartas(j.cartas.length)}`}
               </span>
               <span className="marcador-camino">
-                <span className="barra-camino" aria-hidden="true"><span style={{ scale: `${visibles[i]! / META} 1` }} /></span>
+                <span className="barra-camino" aria-hidden="true"><span style={{ scale: `${visibles[i]! / META} 1`, background: PERSONAJES[j.personaje]!.color }} /></span>
                 {visibles[i] === META ? 'En la estrella' : visibles[i] === META - 1 ? 'Falta 1' : `Faltan ${META - visibles[i]!}`}
               </span>
             </li>

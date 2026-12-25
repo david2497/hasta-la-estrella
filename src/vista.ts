@@ -1,6 +1,6 @@
 import type { Jugador } from './reglas.ts';
 
-/** Lo que el tablero necesita saber para dibujarse, en 3D o en 2D. */
+/** Lo que el tablero necesita saber para dibujarse. */
 export interface Vista {
   jugadores: Pick<Jugador, 'id' | 'nombre' | 'siglas' | 'personaje'>[];
   posiciones: number[];

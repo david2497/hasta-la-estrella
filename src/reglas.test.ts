@@ -82,6 +82,22 @@ test('acertar reparte la apuesta y fallar la toma', () => {
   assert.equal(despues.turno, 1);
 });
 
+test('quedarse sin tiempo toma la apuesta y no cambia una respuesta ya dada', () => {
+  const inicio = partida(3, { fase: { tipo: 'categoria' } });
+  const pregunta = reducir(inicio, { tipo: 'elegirCategoria', categoria: 'navidad', apuesta: 2 });
+
+  const agotada = reducir(pregunta, { tipo: 'agotarTiempo' });
+  assert.equal(esFase(agotada, 'pregunta').elegida, 'tiempo');
+  assert.equal(reducir(agotada, { tipo: 'responder', opcion: 0 }), agotada);
+  assert.equal(agotada.jugadores[0]!.aciertos, 0);
+  const { tragos } = esFase(reducir(agotada, { tipo: 'continuar' }), 'beber');
+  assert.deepEqual(tragos.map((t) => [t.para, t.sorbos]), [[0, 2]]);
+
+  const respondida = reducir(pregunta, { tipo: 'responder', opcion: 0 });
+  assert.equal(reducir(respondida, { tipo: 'agotarTiempo' }), respondida);
+  assert.equal(reducir(inicio, { tipo: 'agotarTiempo' }), inicio);
+});
+
 test('no se puede repartir de más, de menos, negativo ni a uno mismo', () => {
   const e = partida(3, { fase: { tipo: 'repartir', sorbos: 3, luego: 'siguiente' } });
   const invalidas: Record<number, number>[] = [{ 1: 2 }, { 1: 4 }, { 1: 4, 2: -1 }, { 0: 3 }, { 9: 3 }, { 1: 1.5, 2: 1.5 }];
@@ -232,10 +248,65 @@ test('la bomba arde un rato al azar y castiga a quien le explota', () => {
   assert.ok(mechas.size > 10);
 
   const encendida = partida(3, { fase: { tipo: 'bomba', tema: 0, mecha: 20 } });
-  assert.equal(reducir(encendida, { tipo: 'explotar', jugador: 9 }), encendida);
-  const e = reducir(encendida, { tipo: 'explotar', jugador: 2 });
+  for (const [jugador, fuera] of [[9, []], [2, [2]], [2, [0, 0]], [null, [1]], [null, [0, 1, 2]]] as const) {
+    assert.equal(reducir(encendida, { tipo: 'explotar', jugador, fuera: [...fuera] }), encendida);
+  }
+  const e = reducir(encendida, { tipo: 'explotar', jugador: 2, fuera: [] });
   assert.deepEqual(esFase(e, 'beber').tragos.map((t) => [t.para, t.sorbos, t.de]), [[2, 2, null]]);
   assert.equal(e.jugadores[2]!.bombas, 1);
+
+  // Quien quedó fuera también toma, pero la bomba solo le explotó a una persona.
+  const varios = reducir(encendida, { tipo: 'explotar', jugador: 2, fuera: [0] });
+  assert.deepEqual(esFase(varios, 'beber').tragos.map((t) => t.para), [0, 2]);
+  assert.deepEqual(varios.jugadores.map((j) => j.bombas), [0, 0, 1]);
+
+  const sobreviviente = reducir(encendida, { tipo: 'explotar', jugador: null, fuera: [0, 1] });
+  assert.deepEqual(esFase(sobreviviente, 'beber').tragos.map((t) => t.para), [0, 1]);
+  assert.deepEqual(sobreviviente.jugadores.map((j) => j.bombas), [0, 0, 0]);
+});
+
+test('una carta recién recibida se puede usar al momento y el turno pasa', () => {
+  const recibir = (carta: Carta) => conCartas(partida(3, { fase: { tipo: 'regalo', carta } }), 0, carta);
+
+  const doble = reducir(recibir('doble'), { tipo: 'jugarCarta', carta: 'doble' });
+  assert.deepEqual([doble.turno, doble.doble, doble.dobleSiguiente, doble.jugadores[0]!.cartas.length], [1, true, false, 0]);
+  const despues = reducir({ ...doble, fase: { tipo: 'beber', tragos: [], luego: 'siguiente' } }, { tipo: 'continuar' });
+  assert.deepEqual([despues.turno, despues.doble], [2, false]);
+
+  const intercambio = recibir('intercambio');
+  intercambio.jugadores[1]!.posicion = 9;
+  const cambiado = reducir(intercambio, { tipo: 'jugarCarta', carta: 'intercambio', objetivo: 1 });
+  assert.deepEqual([cambiado.turno, cambiado.jugadores[0]!.posicion, cambiado.jugadores[1]!.posicion], [1, 9, 0]);
+
+  const brindis = reducir(reducir(recibir('brindis'), { tipo: 'jugarCarta', carta: 'brindis', objetivo: 2 }), { tipo: 'continuar' });
+  assert.deepEqual([brindis.turno, brindis.jugadores[2]!.sorbos], [1, 2]);
+
+  // Solo la que se acaba de recibir, y nunca una defensa.
+  const otra = conCartas(recibir('escudo'), 0, 'escudo', 'doble');
+  assert.equal(reducir(otra, { tipo: 'jugarCarta', carta: 'doble' }), otra);
+  assert.equal(reducir(otra, { tipo: 'jugarCarta', carta: 'escudo' }), otra);
+});
+
+test('robar quita una carta y sigue el turno donde iba', () => {
+  const base = conCartas(conCartas(partida(), 0, 'robar'), 1, 'doble', 'escudo');
+  // Hay que decir cuál, y esa persona la tiene que tener.
+  assert.equal(reducir(base, { tipo: 'jugarCarta', carta: 'robar', objetivo: 1 }), base);
+  assert.equal(reducir(base, { tipo: 'jugarCarta', carta: 'robar', objetivo: 1, robada: 'espejo' }), base);
+  assert.equal(reducir(base, { tipo: 'jugarCarta', carta: 'robar', objetivo: 2, robada: 'escudo' }), base);
+
+  const robada = reducir(base, { tipo: 'jugarCarta', carta: 'robar', objetivo: 1, robada: 'escudo' });
+  assert.deepEqual([esFase(robada, 'regalo').carta, esFase(robada, 'regalo').de], ['escudo', 1]);
+  assert.deepEqual(robada.jugadores.map((j) => j.cartas), [['escudo'], ['doble'], []]);
+  const sigue = reducir(robada, { tipo: 'continuar' });
+  esFase(sigue, 'tirar');
+  assert.equal(sigue.turno, 0);
+
+  // Al recibirla, se roba y lo robado también se puede usar al momento.
+  const recibida = conCartas(conCartas(partida(3, { fase: { tipo: 'regalo', carta: 'robar' } }), 0, 'robar'), 1, 'doble');
+  const conDoble = reducir(recibida, { tipo: 'jugarCarta', carta: 'robar', objetivo: 1, robada: 'doble' });
+  const usada = reducir(conDoble, { tipo: 'jugarCarta', carta: 'doble' });
+  assert.deepEqual([usada.turno, usada.doble], [1, true]);
+  assert.equal(reducir(conDoble, { tipo: 'continuar' }).turno, 1);
 });
 
 test('los premios se comparten entre dos y no salen con más empates ni en cero', () => {
@@ -276,9 +347,9 @@ function jugarSola(n: number, semilla: number): Estado {
       case 'final': return e;
       case 'sorteo': if (fase.elegido === null) accion = { tipo: 'sortear' }; break;
       case 'tirar': {
-        const carta = e.jugadores[turno]!.cartas.find((c) => c === 'brindis' || c === 'intercambio' || (c === 'doble' && !e.doble));
+        const carta = e.jugadores[turno]!.cartas.find((c) => c === 'brindis' || c === 'intercambio' || (c === 'doble' && !e.doble) || (c === 'robar' && e.jugadores[otro]!.cartas.length > 0));
         if (!carta) e = reducir(e, { tipo: 'reloj', segundos: 48 });
-        accion = carta ? { tipo: 'jugarCarta', carta, objetivo: otro } : { tipo: 'tirar' };
+        accion = carta ? { tipo: 'jugarCarta', carta, objetivo: otro, robada: e.jugadores[otro]!.cartas[0] } : { tipo: 'tirar' };
         break;
       }
       case 'categoria': accion = { tipo: 'elegirCategoria', categoria: categorias[al(categorias.length)]!, apuesta: 1 + al(3) }; break;
@@ -286,7 +357,17 @@ function jugarSola(n: number, semilla: number): Estado {
       case 'ruleta': if (fase.resultado === null) accion = { tipo: 'girar' }; break;
       case 'grinch': accion = { tipo: 'ponerRegla', texto: 'x' }; break;
       case 'todos': accion = { tipo: 'quienesToman', jugadores: DINAMICAS[fase.indice]!.tipo === 'nunca' ? [turno, otro] : [otro] }; break;
-      case 'bomba': accion = { tipo: 'explotar', jugador: al(n) }; break;
+      case 'regalo': {
+        const usable = ['brindis', 'intercambio', 'doble'].includes(fase.carta) || (fase.carta === 'robar' && e.jugadores[otro]!.cartas.length > 0);
+        if (usable && !fase.antesDeTirar && al(2)) accion = { tipo: 'jugarCarta', carta: fase.carta, objetivo: otro, robada: e.jugadores[otro]!.cartas[0] };
+        break;
+      }
+      case 'bomba': {
+        // Más o menos uno de cada tres queda fuera antes de la explosión.
+        const jugador = al(n);
+        accion = { tipo: 'explotar', jugador, fuera: e.jugadores.map((j) => j.id).filter((id) => id !== jugador && al(3) === 0) };
+        break;
+      }
       case 'repartir': accion = { tipo: 'repartir', cantidades: { [otro]: fase.sorbos } }; break;
     }
     const siguiente = reducir(e, accion);

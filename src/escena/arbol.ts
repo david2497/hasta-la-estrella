@@ -4,13 +4,14 @@ import {
   Object3D, Points, PointsMaterial, RingGeometry, Shape, SphereGeometry, Sprite, SpriteMaterial, TorusGeometry, TubeGeometry, Vector3,
 } from 'three';
 import { CASILLAS, CIUDAD, type TipoCasilla } from '../reglas.ts';
+import { ruido } from './ruido.ts';
 import { anguloDe, BASE, CALLE, CIMA, PARADAS, radioFollaje, RUTA, tramo } from './ruta.ts';
 import { texturaBrillo, texturaCaramelo, texturaCasilla } from './texturas.ts';
 
 const MEDIO_ANCHO = 0.6;
 const AUREA = Math.PI * (3 - Math.sqrt(5));
-const COLORES_LUZ = ['#ffcf5a', '#ff5470', '#6fd8ff', '#ff9ed0'];
-const COLORES_GRINCH = ['#8dff4a', '#3fd13a', '#c6ff6b', '#5cf08a'];
+const COLORES_LUZ = ['#ffc21a', '#ff2e5f', '#2ec4ff', '#d14dff'];
+const COLORES_GRINCH = ['#7dff2e', '#22e02a', '#c8ff2e', '#2eff8a'];
 
 /** Punto sobre el cono del árbol, repartido con el ángulo áureo para que no se noten filas. */
 function enFollaje(i: number, y: number, afuera: number) {
@@ -23,19 +24,19 @@ function crearFollaje(): Group {
   const grupo = new Group();
   const interior = new Mesh(
     new ConeGeometry(2.75, CIMA - BASE - 0.5, 24),
-    new MeshStandardMaterial({ color: '#0a3a30', roughness: 1 }),
+    new MeshStandardMaterial({ color: '#05502c', roughness: 1 }),
   );
   interior.position.y = (CIMA + BASE) / 2 - 0.2;
-  const tronco = new Mesh(new CylinderGeometry(0.5, 0.7, 1.6, 14), new MeshStandardMaterial({ color: '#6b3a22', roughness: 0.95 }));
+  const tronco = new Mesh(new CylinderGeometry(0.5, 0.7, 1.6, 14), new MeshStandardMaterial({ color: '#8a4520', roughness: 0.95 }));
   tronco.position.y = 0.6;
   tronco.castShadow = true;
 
   // Cada rama es un cono que va de verde oscuro en la base a nieve en la punta.
   const rama = new ConeGeometry(0.34, 1.25, 6, 3);
   rama.translate(0, 0.3, 0);
-  const verde = new Color('#0f5a42');
-  const claro = new Color('#2f9a68');
-  const nieve = new Color('#f2fbff');
+  const verde = new Color('#00803c');
+  const claro = new Color('#22d160');
+  const nieve = new Color('#f4ffe8');
   const posicion = rama.getAttribute('position');
   const colores: number[] = [];
   for (let i = 0; i < posicion.count; i++) {
@@ -72,7 +73,7 @@ function crearEsferas(): Group {
   const grupo = new Group();
   const geometria = new SphereGeometry(0.2, 20, 14);
   const molde = new Object3D();
-  ['#d8213f', '#ffc83d', '#4aa3e0', '#f4f4ff'].forEach((color, g) => {
+  ['#ff1f4b', '#ffc21a', '#1f9bff', '#c13dff'].forEach((color, g) => {
     const POR_COLOR = 13;
     const esferas = new InstancedMesh(geometria, new MeshStandardMaterial({ color, roughness: 0.16, metalness: 0.55 }), POR_COLOR);
     for (let i = 0; i < POR_COLOR; i++) {
@@ -90,14 +91,18 @@ function crearEsferas(): Group {
 }
 
 /** Cinta con espesor que sigue una ruta: nieve en la espiral, pan de jengibre en la calle. */
-function crearCinta(ruta: CatmullRomCurve3, color: string): Mesh {
+function crearCinta(ruta: CatmullRomCurve3, color: string, manchas: string): Mesh {
   const TRAMOS = 420;
   const vertices: number[] = [];
+  const colores: number[] = [];
   const indices: number[] = [];
+  const [base, otro, tono] = [new Color(color), new Color(manchas), new Color()];
   for (let i = 0; i <= TRAMOS; i++) {
     const { punto: p, afuera } = tramo(ruta, i / TRAMOS);
     for (const [lado, alto] of [[-MEDIO_ANCHO, 0.06], [0, 0.1], [MEDIO_ANCHO, 0.02], [MEDIO_ANCHO, -0.16], [-MEDIO_ANCHO, -0.16]] as const) {
       vertices.push(p.x + afuera.x * lado, p.y + alto, p.z + afuera.z * lado);
+      tono.lerpColors(base, otro, ruido((p.x + afuera.x * lado) * 1.3, (p.z + afuera.z * lado) * 1.3 + p.y));
+      colores.push(tono.r, tono.g, tono.b);
     }
     if (i === TRAMOS) continue;
     for (let k = 0; k < 5; k++) {
@@ -108,9 +113,10 @@ function crearCinta(ruta: CatmullRomCurve3, color: string): Mesh {
   }
   const geometria = new BufferGeometry();
   geometria.setAttribute('position', new Float32BufferAttribute(vertices, 3));
+  geometria.setAttribute('color', new Float32BufferAttribute(colores, 3));
   geometria.setIndex(indices);
   geometria.computeVertexNormals();
-  const cinta = new Mesh(geometria, new MeshStandardMaterial({ color, roughness: 0.75, side: 2 }));
+  const cinta = new Mesh(geometria, new MeshStandardMaterial({ vertexColors: true, roughness: 0.75, side: 2 }));
   cinta.castShadow = cinta.receiveShadow = true;
   return cinta;
 }
@@ -168,7 +174,7 @@ function crearLuces(brillo: PointsMaterial['map']): { grupo: Group; grupos: Grup
       focos.setMatrixAt(i, molde.matrix);
     });
     const halo = new PointsMaterial({
-      color: normal, map: brillo, size: 0.85, transparent: true, opacity: 0.6, depthWrite: false, blending: AdditiveBlending,
+      color: normal, map: brillo, size: 1, transparent: true, opacity: 0.6, depthWrite: false, blending: AdditiveBlending,
     });
     grupo.add(focos, new Points(new BufferGeometry().setFromPoints(puntos), halo));
     return { foco, halo, normal, grinch: new Color(COLORES_GRINCH[g]) };
@@ -185,12 +191,12 @@ function crearEstrella(brillo: SpriteMaterial['map']) {
   }
   const geometria = new ExtrudeGeometry(forma, { depth: 0.16, bevelSize: 0.12, bevelThickness: 0.2, bevelSegments: 4 });
   geometria.translate(0, 0, -0.08);
-  const material = new MeshStandardMaterial({ color: '#ffc02e', emissive: '#ff9a00', emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.45, transparent: true });
+  const material = new MeshStandardMaterial({ color: '#ffb300', emissive: '#ff8a00', emissiveIntensity: 0.55, roughness: 0.25, metalness: 0.45, transparent: true });
   const estrella = new Mesh(geometria, material);
   // Se pinta después del halo, que si no la cortaría por la mitad.
   estrella.renderOrder = 1;
   estrella.position.y = CIMA + 0.75;
-  const halo = new Sprite(new SpriteMaterial({ map: brillo, color: '#ffce5c', transparent: true, opacity: 0.55, depthWrite: false, blending: AdditiveBlending }));
+  const halo = new Sprite(new SpriteMaterial({ map: brillo, color: '#ffb52e', transparent: true, opacity: 0.55, depthWrite: false, blending: AdditiveBlending }));
   halo.position.copy(estrella.position);
   halo.scale.setScalar(4.5);
   return { estrella, material, halo };
@@ -237,7 +243,7 @@ export function crearArbol() {
     new RingGeometry(0.62, 0.74, 48).rotateX(-Math.PI / 2),
     new MeshBasicMaterial({ color: '#fff3c4', transparent: true, opacity: 0, depthWrite: false, side: 2 }),
   );
-  grupo.add(crearFollaje(), crearEsferas(), crearCinta(RUTA, '#eef4ff'), crearCinta(CALLE, '#c07a4a'), crearBarandas(), luces.grupo, paradas.grupo, estrella, halo, onda);
+  grupo.add(crearFollaje(), crearEsferas(), crearCinta(RUTA, '#ffffff', '#ffd3ea'), crearCinta(CALLE, '#e8843a', '#c9602a'), crearBarandas(), luces.grupo, paradas.grupo, estrella, halo, onda);
 
   let mezclaGrinch = 0;
   let mezclaVictoria = 0;
@@ -264,7 +270,7 @@ export function crearArbol() {
         foco.color.lerpColors(normal, verde, mezclaGrinch);
         h.color.copy(foco.color);
         h.opacity = 0.36 + 0.4 * pulso + 0.24 * mezclaVictoria;
-        h.size = 0.85 + 0.35 * mezclaVictoria;
+        h.size = 1 + 0.35 * mezclaVictoria;
       });
       estrella.rotation.y = Math.sin(tiempo * 0.5) * 0.45 + mezclaVictoria * tiempo * 0.9;
       materialEstrella.emissiveIntensity = 0.55 + 0.35 * mezclaVictoria;

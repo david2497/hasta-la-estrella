@@ -13,6 +13,8 @@ export const MAX_REGLA = 80;
 export const SORBOS_ESTRELLA = 2;
 export const SORBOS_FINAL = 5;
 export const SORBOS_BOMBA = 2;
+/** Para leer la pregunta y responderla. */
+export const SEGUNDOS_PREGUNTA = 30;
 /** Segundos que puede durar la mecha. */
 const MECHA = { minima: 20, maxima: 45 };
 
@@ -31,13 +33,14 @@ export const CASILLAS: readonly TipoCasilla[] = [
   'pregunta', 'regalo', 'todos', 'pregunta', 'ruleta', 'grinch',
 ];
 
-export type Carta = 'intercambio' | 'brindis' | 'doble' | 'escudo' | 'espejo';
+export type Carta = 'intercambio' | 'brindis' | 'doble' | 'robar' | 'escudo' | 'espejo';
 export type CartaDefensa = Extract<Carta, 'escudo' | 'espejo'>;
 
 export const CARTAS: Record<Carta, { nombre: string; descripcion: string; defensa: boolean }> = {
   intercambio: { nombre: 'Intercambio', descripcion: 'Cambia de lugar con otra persona.', defensa: false },
   brindis: { nombre: 'Va por ti', descripcion: 'Manda 2 sorbos a quien quieras.', defensa: false },
-  doble: { nombre: 'Tragos dobles', descripcion: 'Todo lo que se tome en este turno vale doble, incluso lo tuyo.', defensa: false },
+  doble: { nombre: 'Tragos dobles', descripcion: 'Todo lo que se tome en este turno vale doble, incluso lo tuyo. Si la usas al recibirla, vale para el turno siguiente.', defensa: false },
+  robar: { nombre: 'Robar', descripcion: 'Le quitas a alguien la carta que quieras.', defensa: false },
   escudo: { nombre: 'Escudo', descripcion: 'Te salva cuando te toque tomar.', defensa: true },
   espejo: { nombre: 'Espejo', descripcion: 'Devuelve los sorbos a quien te los mandó.', defensa: true },
 };
@@ -91,9 +94,10 @@ export type Fase =
   | { tipo: 'sorteo'; elegido: number | null }
   | { tipo: 'tirar' }
   | { tipo: 'categoria' }
-  | { tipo: 'pregunta'; categoria: CategoriaId; indice: number; opciones: number[]; apuesta: number; elegida: number | null }
+  | { tipo: 'pregunta'; categoria: CategoriaId; indice: number; opciones: number[]; apuesta: number; elegida: number | 'tiempo' | null }
   | { tipo: 'ruleta'; resultado: number | null }
-  | { tipo: 'regalo'; carta: Carta }
+  /** `de`: a quién se la robaron, si no salió de un regalo. `antesDeTirar`: robada al empezar el turno, que sigue. */
+  | { tipo: 'regalo'; carta: Carta; de?: number; antesDeTirar?: boolean }
   | { tipo: 'grinch' }
   | { tipo: 'todos'; indice: number }
   | { tipo: 'bomba'; tema: number; mecha: number }
@@ -110,6 +114,8 @@ export interface Estado {
   dado: number | null;
   fase: Fase;
   doble: boolean;
+  /** Alguien usó «Tragos dobles» al recibirla: su turno ya terminaba. */
+  dobleSiguiente: boolean;
   regla: { texto: string; autor: number } | null;
   ganador: number | null;
   usadas: Record<string, number[]>;
@@ -119,14 +125,16 @@ export interface Estado {
 export type Accion =
   | { tipo: 'sortear' }
   | { tipo: 'tirar' }
-  | { tipo: 'jugarCarta'; carta: Carta; objetivo?: number }
+  | { tipo: 'jugarCarta'; carta: Carta; objetivo?: number; /** Con «robar»: cuál se lleva. */ robada?: Carta }
   | { tipo: 'elegirCategoria'; categoria: CategoriaId; apuesta: number }
   | { tipo: 'responder'; opcion: number }
+  | { tipo: 'agotarTiempo' }
   | { tipo: 'girar' }
   | { tipo: 'ponerRegla'; texto: string }
   | { tipo: 'romperRegla'; jugador: number }
   | { tipo: 'quienesToman'; jugadores: number[] }
-  | { tipo: 'explotar'; jugador: number }
+  /** `jugador`: a quién le explotó; null si solo quedó una persona sin perder. */
+  | { tipo: 'explotar'; jugador: number | null; fuera: number[] }
   | { tipo: 'repartir'; cantidades: Record<number, number> }
   | { tipo: 'defender'; trago: number; carta: CartaDefensa }
   | { tipo: 'continuar' }
@@ -169,6 +177,7 @@ export function crearPartida(jugadores: Pick<Jugador, 'nombre' | 'sinAlcohol' | 
     dado: null,
     fase: { tipo: 'sorteo', elegido: null },
     doble: false,
+    dobleSiguiente: false,
     regla: null,
     ganador: null,
     usadas: {},
@@ -235,7 +244,8 @@ function pasarA(e: Estado, luego: Luego): void {
   e.turno = (e.turno + 1) % e.jugadores.length;
   e.turnos += 1;
   e.dado = null;
-  e.doble = false;
+  e.doble = e.dobleSiguiente;
+  e.dobleSiguiente = false;
   if (e.regla?.autor === e.turno) e.regla = null;
   e.fase = { tipo: 'tirar' };
 }
@@ -381,18 +391,34 @@ function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean
     }
 
     case 'jugarCarta': {
-      if (fase.tipo !== 'tirar' || CARTAS[accion.carta].defensa) return false;
+      const recibida = fase.tipo === 'regalo' && !fase.antesDeTirar && fase.carta === accion.carta;
+      if ((fase.tipo !== 'tirar' && !recibida) || CARTAS[accion.carta].defensa) return false;
+      // La casilla del regalo cierra el turno: lo que se use ahí ya no vuelve a tirar.
+      const luego = recibida ? 'siguiente' : 'tirar';
       if (accion.carta === 'doble') {
-        if (e.doble || !quitarCarta(actual, 'doble')) return false;
-        e.doble = true;
+        if ((!recibida && e.doble) || !quitarCarta(actual, 'doble')) return false;
+        if (recibida) {
+          e.dobleSiguiente = true;
+          pasarA(e, luego);
+        } else {
+          e.doble = true;
+        }
         return true;
       }
       const objetivo = accion.objetivo === undefined ? undefined : e.jugadores[accion.objetivo];
-      if (!objetivo || objetivo.id === actual.id || !quitarCarta(actual, accion.carta)) return false;
+      if (!objetivo || objetivo.id === actual.id) return false;
+      const { robada } = accion;
+      if (accion.carta === 'robar' && (!robada || !objetivo.cartas.includes(robada))) return false;
+      if (!quitarCarta(actual, accion.carta)) return false;
       if (accion.carta === 'intercambio') {
         [actual.posicion, objetivo.posicion] = [objetivo.posicion, actual.posicion];
+        if (recibida) pasarA(e, luego);
+      } else if (accion.carta === 'robar') {
+        quitarCarta(objetivo, robada!);
+        actual.cartas.push(robada!);
+        e.fase = { tipo: 'regalo', carta: robada!, de: objetivo.id, antesDeTirar: !recibida };
       } else {
-        e.fase = beber(e, [{ para: objetivo.id, sorbos: 2, de: actual.id }], 'tirar');
+        e.fase = beber(e, [{ para: objetivo.id, sorbos: 2, de: actual.id }], luego);
       }
       return true;
     }
@@ -416,6 +442,11 @@ function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean
       if (fase.tipo !== 'pregunta' || fase.elegida !== null || !fase.opciones.includes(accion.opcion)) return false;
       fase.elegida = accion.opcion;
       if (accion.opcion === 0) actual.aciertos += 1;
+      return true;
+
+    case 'agotarTiempo':
+      if (fase.tipo !== 'pregunta' || fase.elegida !== null) return false;
+      fase.elegida = 'tiempo';
       return true;
 
     case 'girar':
@@ -449,10 +480,14 @@ function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean
     }
 
     case 'explotar': {
-      const quemado = e.jugadores[accion.jugador];
-      if (fase.tipo !== 'bomba' || !quemado) return false;
-      quemado.bombas += 1;
-      e.fase = beber(e, [{ para: quemado.id, sorbos: SORBOS_BOMBA }]);
+      const { jugador, fuera } = accion;
+      if (fase.tipo !== 'bomba') return false;
+      const pierden = jugador === null ? fuera : [...fuera, jugador];
+      const validos = pierden.every((id) => e.jugadores[id]) && new Set(pierden).size === pierden.length;
+      // Sin explosión, tiene que haber quedado exactamente una persona.
+      if (!validos || (jugador === null && fuera.length !== e.jugadores.length - 1)) return false;
+      if (jugador !== null) e.jugadores[jugador]!.bombas += 1;
+      e.fase = beber(e, pierden.map((para) => ({ para, sorbos: SORBOS_BOMBA })));
       return true;
     }
 
@@ -506,7 +541,7 @@ function continuar(e: Estado, actual: Jugador): boolean {
       aplicarRuleta(e, actual, RULETA[fase.resultado]!.efecto);
       return true;
     case 'regalo':
-      pasarA(e, 'siguiente');
+      pasarA(e, fase.antesDeTirar ? 'tirar' : 'siguiente');
       return true;
     case 'beber':
       for (const t of fase.tragos) {

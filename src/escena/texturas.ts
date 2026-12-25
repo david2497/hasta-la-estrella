@@ -71,7 +71,7 @@ export function texturaDado(valor: number): CanvasTexture {
   return pintar(256, 256, (c) => {
     c.fillStyle = '#fffafa';
     c.fillRect(0, 0, 256, 256);
-    c.fillStyle = '#c3163a';
+    c.fillStyle = '#e00a3c';
     for (const [x, y] of puntos[valor]!) {
       c.beginPath();
       c.arc(128 + x * 62, 128 + y * 62, valor === 1 ? 34 : 25, 0, Math.PI * 2);
@@ -85,7 +85,7 @@ export function texturaCaramelo(repeticiones: number): CanvasTexture {
   const textura = pintar(64, 64, (c) => {
     c.fillStyle = '#fffafa';
     c.fillRect(0, 0, 64, 64);
-    c.fillStyle = '#d8213f';
+    c.fillStyle = '#ff1f4b';
     for (const x of [-64, 0, 64]) {
       c.beginPath();
       c.moveTo(x, 0);

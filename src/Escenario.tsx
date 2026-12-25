@@ -1,19 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Escena } from './escena/escena.ts';
 import { guardarPreferencia, leerPreferencia } from './guardado.ts';
-import { sinMovimiento } from './piezas.tsx';
+import { sinMovimiento, TIPOS_CASILLA } from './piezas.tsx';
+import { CASILLAS, CIUDAD, META } from './reglas.ts';
 import { silenciar } from './sonido.ts';
-import { describirTablero, Tablero } from './Tablero.tsx';
 import type { Vista } from './vista.ts';
 
-interface Props {
-  vista: Vista | null;
-  plano: boolean;
-  onPlano: (plano: boolean) => void;
+function describirLugar(posicion: number): string {
+  if (posicion === 0) return 'en la salida';
+  if (posicion === META) return 'en la estrella';
+  return `en la casilla ${posicion}, ${posicion <= CIUDAD ? 'en la ciudad' : 'en el árbol'}, ${TIPOS_CASILLA[CASILLAS[posicion - 1]!].nombre.toLowerCase()}`;
 }
 
-/** El árbol de fondo. En 3D si el dispositivo puede; si no, o si lo prefieren, el tablero plano. */
-export function Escenario({ vista, plano, onPlano }: Props) {
+function describirTablero({ jugadores, posiciones }: Vista): string {
+  const detalle = jugadores.map((j, i) => `${j.nombre} ${describirLugar(posiciones[i]!)}`).join('; ');
+  return `Tablero de ${CASILLAS.length} casillas que cruza una ciudad nevada y sube por un árbol de Navidad hasta la estrella. ${detalle}`;
+}
+
+/** El árbol de fondo. Si el equipo no puede con el 3D, avisa y la partida sigue con el panel y el marcador. */
+export function Escenario({ vista }: { vista: Vista | null }) {
   const contenedor = useRef<HTMLDivElement>(null);
   const escena = useRef<Escena>(null);
   const vistaActual = useRef(vista);
@@ -23,17 +28,12 @@ export function Escenario({ vista, plano, onPlano }: Props) {
   const [falla, setFalla] = useState(false);
 
   useEffect(() => {
-    if (plano) return;
+    if (falla) return;
     let vigente = true;
     let creada: Escena | undefined;
-    function respaldo() {
-      if (!vigente) return;
-      setFalla(true);
-      onPlano(true);
-    }
     // Three.js pesa más que el resto del juego: se descarga aparte para que la portada abra rápido.
     import('./escena/escena.ts')
-      .then(({ crearEscena }) => (vigente ? crearEscena(contenedor.current!, respaldo) : undefined))
+      .then(({ crearEscena }) => (vigente ? crearEscena(contenedor.current!, () => { if (vigente) setFalla(true); }) : undefined))
       .then((nueva) => {
         if (!nueva) return;
         if (!vigente) return nueva.destruir();
@@ -43,15 +43,15 @@ export function Escenario({ vista, plano, onPlano }: Props) {
         if (vistaActual.current) nueva.mostrar(vistaActual.current);
       })
       .catch((error: unknown) => {
-        console.warn('No se pudo abrir el tablero en 3D; se usa el plano.', error);
-        respaldo();
+        console.warn('No se pudo abrir el tablero.', error);
+        if (vigente) setFalla(true);
       });
     return () => {
       vigente = false;
       escena.current = null;
       creada?.destruir();
     };
-  }, [plano, onPlano]);
+  }, [falla]);
 
   useEffect(() => {
     vistaActual.current = vista;
@@ -60,10 +60,10 @@ export function Escenario({ vista, plano, onPlano }: Props) {
       escena.current?.mostrar(vista);
     } catch (error) {
       // Un fallo del dibujo no debe tumbar la partida.
-      console.warn('El tablero en 3D falló; se usa el plano.', error);
-      onPlano(true);
+      console.warn('El tablero falló.', error);
+      setFalla(true);
     }
-  }, [vista, onPlano]);
+  }, [vista]);
 
   useEffect(() => {
     pausaActual.current = pausada;
@@ -82,26 +82,24 @@ export function Escenario({ vista, plano, onPlano }: Props) {
     guardarPreferencia('pausa', !pausada);
   }
 
-  function cambiarPlano() {
-    onPlano(!plano);
-    guardarPreferencia('plano', !plano);
-  }
-
   return (
     <>
       <div className="escenario">
-        {plano
-          ? vista && <Tablero {...vista} />
-          : <div ref={contenedor} className="lienzo" role="img" aria-label={vista ? describirTablero(vista) : 'Árbol de Navidad'} />}
+        {!falla && <div ref={contenedor} className="lienzo" role="img" aria-label={vista ? describirTablero(vista) : 'Árbol de Navidad'} />}
+        <p className="sin-tablero" role="status">
+          {falla && 'Este equipo no pudo mostrar el tablero. Pueden seguir jugando: el marcador dice cuánto le falta a cada quien.'}
+        </p>
       </div>
       <div className="escenario-botones">
-        {!plano && <button type="button" onClick={() => escena.current?.girar()} aria-label="Girar árbol">Girar</button>}
-        {!plano && (
-          <button type="button" onClick={cambiarPausa} aria-label={pausada ? 'Reanudar animación' : 'Pausar animación'}>
-            {pausada ? 'Reanudar' : 'Pausar'}
-          </button>
+        {/* Recargar es el reintento seguro: el navegador puede recordar una descarga fallida, y la partida está guardada. */}
+        {falla ? <button type="button" onClick={() => location.reload()}>Reintentar</button> : (
+          <>
+            <button type="button" onClick={() => escena.current?.girar()} aria-label="Girar árbol">Girar</button>
+            <button type="button" onClick={cambiarPausa} aria-label={pausada ? 'Reanudar animación' : 'Pausar animación'}>
+              {pausada ? 'Reanudar' : 'Pausar'}
+            </button>
+          </>
         )}
-        {!falla && <button type="button" onClick={cambiarPlano}>{plano ? 'Ver en 3D' : 'Ver en 2D'}</button>}
         <button type="button" className="boton-sonido" onClick={cambiarSonido} aria-label={mudo ? 'Activar el sonido' : 'Silenciar'}>
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path className="bocina" d="M3 9H7L12 4.5V19.5L7 15H3Z" />

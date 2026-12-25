@@ -41,16 +41,26 @@ const glaseado = new TubeGeometry(
 );
 const sonrisa = new TorusGeometry(0.13, 0.02, 6, 18, Math.PI * 0.8).rotateZ(Math.PI * 1.1);
 
+/** Filo de luz cálida en el contorno: separa a los personajes del fondo. */
+const filoDeLuz: MeshStandardMaterial['onBeforeCompile'] = (sombreador) => {
+  sombreador.fragmentShader = sombreador.fragmentShader.replace('#include <opaque_fragment>', `
+    outgoingLight += vec3(1.0, 0.82, 0.55) * 0.3 * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+    #include <opaque_fragment>`);
+};
+
 const materiales = new Map<string, MeshStandardMaterial>();
 function material(color: string): MeshStandardMaterial {
   let m = materiales.get(color);
-  if (!m) materiales.set(color, m = new MeshStandardMaterial({ color, roughness: 0.75 }));
+  if (!m) {
+    materiales.set(color, m = new MeshStandardMaterial({ color, roughness: 0.75 }));
+    m.onBeforeCompile = filoDeLuz;
+  }
   return m;
 }
 
 const BLANCO = '#fdfbf7';
 const TINTA = '#1d0a12';
-const ROJO = '#d8213f';
+const ROJO = '#f51a45';
 const PIEL = '#f0b08a';
 const CUERO = '#4a2a20';
 const ORO = '#ffc83d';
@@ -152,13 +162,13 @@ function santa(raiz: Group): Modelo {
 }
 
 function reno(raiz: Group): Modelo {
-  const pelo = '#b06a38';
+  const pelo = '#c26d2c';
   const claro = '#e9c39c';
   pies(raiz, 0.15, CUERO);
   poner(raiz, esfera, pelo, [0, 0.42, 0], [0.29, 0.36, 0.27]);
   poner(raiz, esfera, claro, [0, 0.38, 0.1], [0.2, 0.26, 0.2]);
   for (const lado of [-1, 1]) poner(raiz, esfera, pelo, [lado * 0.29, 0.45, 0.1], [0.08, 0.17, 0.09], [0, 0, lado * 0.45]);
-  bufanda(raiz, 0.72, 0.2, '#1f9d6b');
+  bufanda(raiz, 0.72, 0.2, '#10c46c');
   const cabeza = grupoEn(raiz, [0, 0.93, 0.03]);
   poner(cabeza, esfera, pelo, [0, 0, 0], [0.25, 0.26, 0.25]);
   poner(cabeza, esfera, claro, [0, -0.08, 0.2], [0.18, 0.14, 0.16]);
@@ -182,7 +192,7 @@ function reno(raiz: Group): Modelo {
 }
 
 function muñeco(raiz: Group): Modelo {
-  const sombrero = '#2a2140';
+  const sombrero = '#4a1fa8';
   poner(raiz, esfera, BLANCO, [0, 0.33, 0], [0.38, 0.34, 0.36]);
   poner(raiz, esfera, BLANCO, [0, 0.76, 0], [0.27, 0.25, 0.26]);
   for (const y of [0.68, 0.82]) poner(raiz, esfera, TINTA, [0, y, 0.26], 0.035);
@@ -212,7 +222,7 @@ function muñeco(raiz: Group): Modelo {
 }
 
 function pinguino(raiz: Group): Modelo {
-  const lomo = '#27346e';
+  const lomo = '#2a45c9';
   for (const lado of [-1, 1]) poner(raiz, esfera, '#f59a1b', [lado * 0.15, 0.05, 0.14], [0.13, 0.05, 0.18]);
   poner(raiz, esfera, lomo, [0, 0.55, 0], [0.36, 0.5, 0.33]);
   poner(raiz, esfera, BLANCO, [0, 0.45, 0.09], [0.28, 0.37, 0.27]);
@@ -239,7 +249,7 @@ function pinguino(raiz: Group): Modelo {
 }
 
 function galleta(raiz: Group): Modelo {
-  const masa = '#c26f33';
+  const masa = '#d97a2e';
   const azucar = '#fff4ea';
   for (const lado of [-1, 1]) {
     poner(raiz, esfera, masa, [lado * 0.16, 0.2, 0], [0.14, 0.24, 0.1], [0, 0, lado * 0.25]);
@@ -266,7 +276,7 @@ function galleta(raiz: Group): Modelo {
 }
 
 function duende(raiz: Group): Modelo {
-  const verde = '#3f9a35';
+  const verde = '#22b52e';
   for (const lado of [-1, 1]) {
     for (const [i, color] of [BLANCO, ROJO, BLANCO].entries()) poner(raiz, cilindro, color, [lado * 0.11, 0.13 + i * 0.07, 0], [0.065, 0.07, 0.065]);
     poner(raiz, esfera, verde, [lado * 0.12, 0.07, 0.08], [0.1, 0.07, 0.17]);
@@ -299,8 +309,8 @@ function duende(raiz: Group): Modelo {
 }
 
 function pavo(raiz: Group): Modelo {
-  const plumaje = '#95532b';
-  const COLORES = ['#7a2f8f', '#e8772e', '#c9a2ff', '#d8213f', '#c9a2ff', '#e8772e', '#7a2f8f'];
+  const plumaje = '#b05a22';
+  const COLORES = ['#a31fd1', '#ff7a14', '#2ec4ff', '#ff1f4b', '#2ec4ff', '#ff7a14', '#a31fd1'];
   const cola = COLORES.map((color, i) => {
     const pluma = grupoEn(raiz, [0, 0.42, -0.2 - Math.abs(i - 3) * 0.012]);
     poner(pluma, esfera, color, [0, 0.42, 0], [0.12, 0.33, 0.04]);
@@ -407,7 +417,7 @@ export function crearAro(): Mesh<TorusGeometry, MeshBasicMaterial> {
 /** Trineo para bajar de la estrella a la plaza; mira hacia +z, como las fichas. */
 export function crearTrineo(): Group {
   const trineo = new Group();
-  const rojo = new MeshStandardMaterial({ color: '#d8213f', roughness: 0.4 });
+  const rojo = new MeshStandardMaterial({ color: '#f51a45', roughness: 0.4 });
   const oro = new MeshStandardMaterial({ color: '#ffc83d', roughness: 0.3, metalness: 0.5 });
   const tabla = new Mesh(new BoxGeometry(0.62, 0.08, 1.15).translate(0, 0.02, 0), rojo);
   const frente = new Mesh(new BoxGeometry(0.62, 0.42, 0.08).rotateX(0.5).translate(0, 0.2, 0.62), rojo);

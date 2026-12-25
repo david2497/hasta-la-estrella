@@ -10,7 +10,7 @@ const CLAVE = `hasta-la-estrella:3:${[
   DINAMICAS.length,
 ].join('-')}`;
 
-type Preferencia = 'pausa' | 'plano' | 'silencio';
+type Preferencia = 'pausa' | 'silencio';
 
 export function leerPreferencia(nombre: Preferencia): boolean | null {
   try {
@@ -35,7 +35,7 @@ export function cargar(): Estado | null {
     if (guardado && typeof guardado === 'object' && 'jugadores' in guardado && 'fase' in guardado) {
       const estado = guardado as Estado;
       // Lo que no existía cuando se guardó la partida: personaje por orden de turno y cuentas en cero.
-      return { ...estado, jugadores: estado.jugadores.map((j) => ({ ...{ personaje: j.id, aciertos: 0, reglasRotas: 0, bombas: 0 }, ...j })) };
+      return { ...estado, dobleSiguiente: estado.dobleSiguiente ?? false, jugadores: estado.jugadores.map((j) => ({ ...{ personaje: j.id, aciertos: 0, reglasRotas: 0, bombas: 0 }, ...j })) };
     }
   } catch {
     // Datos dañados o almacenamiento bloqueado: se empieza una partida nueva.

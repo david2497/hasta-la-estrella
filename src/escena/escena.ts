@@ -48,14 +48,14 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
   pmrem.dispose();
 
   const camara = new PerspectiveCamera(FOV, 1, 0.5, 240);
-  const luna = new DirectionalLight('#b9c8ff', 1.5);
+  const luna = new DirectionalLight('#fff0dc', 1.55);
   luna.shadow.mapSize.set(2048, 2048);
   Object.assign(luna.shadow.camera, { left: -14, right: 14, top: 14, bottom: -11, near: 1, far: 50 });
   luna.shadow.normalBias = 0.04;
   luna.shadow.radius = 5;
   const calor = new PointLight('#ffb25a', 34, 16, 1.5);
   calor.position.set(0, 1.4, 6.4);
-  const luzEstrella = new PointLight('#ffce5c', 45, 13, 1.7);
+  const luzEstrella = new PointLight('#ffb52e', 34, 13, 1.7);
   luzEstrella.position.set(0, CIMA + 1.6, 1.4);
 
   const mundo = crearMundo(texturaBrillo());
@@ -65,13 +65,13 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
   const aro = crearAro();
   aro.visible = false;
   camara.add(dado.grupo);
-  escena.add(new HemisphereLight('#8f9dff', '#6b4870', 0.85), luna, calor, luzEstrella, mundo.grupo, arbol.grupo, aro, camara);
+  escena.add(new HemisphereLight('#cfd0ff', '#ff86b8', 0.95), luna, calor, luzEstrella, mundo.grupo, arbol.grupo, aro, camara);
 
   const CONFETI = 170;
   const confeti = new InstancedMesh(new PlaneGeometry(0.17, 0.26), new MeshBasicMaterial({ side: 2 }), CONFETI);
   confeti.visible = false;
   confeti.frustumCulled = false;
-  for (let i = 0; i < CONFETI; i++) confeti.setColorAt(i, new Color(['#ffc83d', '#ff5470', '#6fd8ff', '#7be0ad', '#ffffff'][i % 5]));
+  for (let i = 0; i < CONFETI; i++) confeti.setColorAt(i, new Color(['#ffc21a', '#ff2e5f', '#2ec4ff', '#22d160', '#c13dff'][i % 5]));
   escena.add(confeti);
 
   let vista: Vista | null = null;
@@ -338,8 +338,8 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
     luna.position.set(Math.sin(giroLuna) * 14, 16, Math.cos(giroLuna) * 14);
     // En la cima, quien gana mira siempre al público.
     if (enLaCima(vista) && activa?.posicion === META) activa.grupo.rotation.y = orbita.angulo;
-    niebla.near = orbita.distancia + 9;
-    niebla.far = orbita.distancia + 62;
+    niebla.near = orbita.distancia + 18;
+    niebla.far = orbita.distancia + 95;
     return antes.distanceToSquared(camara.position) > 1e-7;
   }
 

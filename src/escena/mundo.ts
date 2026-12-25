@@ -1,13 +1,14 @@
 import {
-  BackSide, BoxGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute,
+  AdditiveBlending, BackSide, BoxGeometry, BufferGeometry, CanvasTexture, CircleGeometry, Color, ConeGeometry, CylinderGeometry, Float32BufferAttribute,
   Group, InstancedMesh, MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, Object3D, PlaneGeometry, Points,
-  PointsMaterial, ShaderMaterial, Shape, ShapeGeometry, SphereGeometry, TorusGeometry, Vector3,
+  PointsMaterial, ShaderMaterial, Shape, ShapeGeometry, SphereGeometry, Sprite, SpriteMaterial, TorusGeometry, Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { ruido } from './ruido.ts';
 import { CALLE, tramo } from './ruta.ts';
 
-export const COLOR_HORIZONTE = '#8a5a9e';
-const COLORES_BUFANDA = ['#d8213f', '#2f7fc0', '#ffc83d', '#2f9a68'];
+export const COLOR_HORIZONTE = '#ff8ac0';
+const COLORES_BUFANDA = ['#ff1f4b', '#1f8fff', '#ffc21a', '#14b85a'];
 
 /** Azar fijo: el pueblo se ve igual cada vez. */
 function azarFijo(semilla: number) {
@@ -26,9 +27,9 @@ function crearCielo(): Mesh {
     depthWrite: false,
     fog: false,
     uniforms: {
-      alto: { value: new Color('#0c1445') },
-      medio: { value: new Color('#3b2f7d') },
-      bajo: { value: new Color('#e07a8f') },
+      alto: { value: new Color('#1c1fc4') },
+      medio: { value: new Color('#8a2bf0') },
+      bajo: { value: new Color('#ff5fae') },
       horizonte: { value: new Color(COLOR_HORIZONTE) },
     },
     vertexShader: 'varying float vY; void main() { vY = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -60,9 +61,18 @@ function crearEstrellas(azar: () => number): Points {
 function crearSuelo(): Mesh {
   const geometria = new PlaneGeometry(150, 150, 90, 90).rotateX(-Math.PI / 2);
   const p = geometria.getAttribute('position');
-  for (let i = 0; i < p.count; i++) p.setY(i, alturaSuelo(p.getX(i), p.getZ(i)));
+  // Nieve con manchas rosadas y celestes: un solo color plano se veía apagado.
+  const [blanco, rosa, celeste, tono] = [new Color('#ffffff'), new Color('#ffc4e6'), new Color('#a8dcff'), new Color()];
+  const colores: number[] = [];
+  for (let i = 0; i < p.count; i++) {
+    const [x, z] = [p.getX(i), p.getZ(i)];
+    p.setY(i, alturaSuelo(x, z));
+    tono.lerpColors(rosa, celeste, MathUtils.smoothstep(ruido(x * 0.09, z * 0.09), 0.35, 0.65)).lerp(blanco, 0.25 + 0.55 * ruido(x * 0.4 + 50, z * 0.4));
+    colores.push(tono.r, tono.g, tono.b);
+  }
+  geometria.setAttribute('color', new Float32BufferAttribute(colores, 3));
   geometria.computeVertexNormals();
-  const suelo = new Mesh(geometria, new MeshStandardMaterial({ color: '#dfe8ff', roughness: 0.9 }));
+  const suelo = new Mesh(geometria, new MeshStandardMaterial({ vertexColors: true, roughness: 0.9 }));
   suelo.receiveShadow = true;
   return suelo;
 }
@@ -71,7 +81,7 @@ function crearBosque(azar: () => number): Group {
   const copa = mergeGeometries([0, 1, 2].map((k) => new ConeGeometry(1.05 - k * 0.27, 1.35, 9).translate(0, 1.1 + k * 0.75, 0)));
   const nieve = mergeGeometries([0, 1, 2].map((k) => new ConeGeometry(0.62 - k * 0.16, 0.72, 9).translate(0, 1.45 + k * 0.75, 0)));
   const CANTIDAD = 90;
-  const verdes = new InstancedMesh(copa, new MeshStandardMaterial({ color: '#1c5a55', roughness: 0.95 }), CANTIDAD);
+  const verdes = new InstancedMesh(copa, new MeshStandardMaterial({ color: '#0a9a5c', roughness: 0.95 }), CANTIDAD);
   const blancos = new InstancedMesh(nieve, new MeshStandardMaterial({ color: '#f1f6ff', roughness: 0.9 }), CANTIDAD);
   const molde = new Object3D();
   for (let i = 0; i < CANTIDAD; i++) {
@@ -95,8 +105,8 @@ function crearBosque(azar: () => number): Group {
  * árbol: por fuera taparían a las fichas, porque la cámara mira desde ahí.
  */
 const CASAS: readonly [number, number, string][] = [
-  [-3.5, 7, '#c8465a'], [-3, 6.8, '#d98a3d'], [-2.5, 7, '#3f7fa8'], [-2, 6.8, '#4a9070'], [-1.5, 6.9, '#7a5aa8'],
-  [0.1, 13.5, '#c8465a'], [0.6, 11.5, '#d98a3d'], [1.05, 14, '#3f7fa8'], [1.5, 11.8, '#4a9070'], [1.95, 14.2, '#7a5aa8'],
+  [-3.5, 7, '#ff2e56'], [-3, 6.8, '#ff9a14'], [-2.5, 7, '#1493ff'], [-2, 6.8, '#12c46a'], [-1.5, 6.9, '#a33dff'],
+  [0.1, 13.5, '#ff2e56'], [0.6, 11.5, '#ff9a14'], [1.05, 14, '#1493ff'], [1.5, 11.8, '#12c46a'], [1.95, 14.2, '#a33dff'],
 ];
 
 /** Muñecos de nieve en la orilla de afuera de la calle. */
@@ -183,7 +193,7 @@ function crearRegalos(): Group {
   const grupo = new Group();
   const caja = new BoxGeometry(1, 1, 1);
   const cinta = new MeshStandardMaterial({ color: '#ffd45e', roughness: 0.35, metalness: 0.3 });
-  ([['#d8213f', 0.7, 2.3, 1.9], ['#2f7fc0', 0.5, 2.9, 2.2], ['#7b3fa0', 0.6, 3.5, 1.8], ['#2f9a68', 0.8, 4.4, 2], ['#d8213f', 0.45, 5, 2.4]] as const)
+  ([['#ff1f4b', 0.7, 2.3, 1.9], ['#1493ff', 0.5, 2.9, 2.2], ['#a33dff', 0.6, 3.5, 1.8], ['#12c46a', 0.8, 4.4, 2], ['#ff7a14', 0.45, 5, 2.4]] as const)
     .forEach(([color, lado, a, d]) => {
       const regalo = new Group();
       const papel = new Mesh(caja, new MeshStandardMaterial({ color, roughness: 0.5 }));
@@ -208,6 +218,7 @@ function crearFarol(brillo: CanvasTexture): Group {
   const foco = new SphereGeometry(0.2, 14, 10).translate(0, 2.45, 0);
   const sombrero = new ConeGeometry(0.3, 0.25, 8).translate(0, 2.72, 0);
   const luz = new MeshBasicMaterial({ color: '#ffe2a0' });
+  const resplandor = new SpriteMaterial({ map: brillo, color: '#ffb52e', transparent: true, opacity: 0.55, depthWrite: false, blending: AdditiveBlending });
   const charco = new MeshBasicMaterial({ map: brillo, color: '#ffb45a', transparent: true, opacity: 0.5, depthWrite: false });
   // A la orilla de la calle, del lado del árbol para no tapar a nadie, y dos sueltos detrás.
   const lugares = [0.02, 0.17, 0.315, 0.46, 0.61].map((u) => {
@@ -219,7 +230,10 @@ function crearFarol(brillo: CanvasTexture): Group {
     const farol = new Group();
     const piso = new Mesh(new CircleGeometry(2.2, 24).rotateX(-Math.PI / 2), charco);
     piso.position.y = 0.06;
-    farol.add(new Mesh(poste, hierro), new Mesh(foco, luz), new Mesh(sombrero, hierro), piso);
+    const halo = new Sprite(resplandor);
+    halo.position.y = 2.45;
+    halo.scale.setScalar(1.4);
+    farol.add(halo, new Mesh(poste, hierro), new Mesh(foco, luz), new Mesh(sombrero, hierro), piso);
     farol.position.set(x, 0, z);
     grupo.add(farol);
   }
