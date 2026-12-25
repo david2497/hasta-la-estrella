@@ -15,6 +15,8 @@ npm run dev
 
 Cada quien elige el suyo al registrarse; solo cambia la apariencia, no hay ventajas. Los nombres y colores están en [src/dibujos.ts](src/dibujos.ts), las figuras en [src/escena/fichas.ts](src/escena/fichas.ts) y las caras en [src/caras.tsx](src/caras.tsx), siempre en el mismo orden.
 
+Las fichas reaccionan a lo que pasa (beben, festejan, vuelan con la bomba, se ríen o se enojan con un robo) y se van poniendo rojas con los sorbos. Quién hace qué se decide en `animosDe`, en [src/vista.ts](src/vista.ts); cómo se mueve, en `vivir`, en [src/escena/fichas.ts](src/escena/fichas.ts).
+
 ## El tablero en 3D
 
 El árbol se dibuja con [Three.js](https://threejs.org) y todas las figuras están hechas con código, en [src/escena](src/escena). La calidad baja sola si el equipo no alcanza. Si el dispositivo no soporta 3D, un aviso ofrece reintentar y la partida sigue sin tablero, con el panel y el marcador. «Pausar» detiene la nieve y las luces, y el movimiento reducido del sistema se respeta desde el inicio.

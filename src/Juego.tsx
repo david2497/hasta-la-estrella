@@ -8,7 +8,7 @@ import {
 } from './reglas.ts';
 import { PERSONAJES } from './dibujos.ts';
 import { sonar } from './sonido.ts';
-import type { Vista } from './vista.ts';
+import { animosDe, type Vista } from './vista.ts';
 
 interface Props {
   estado: Estado;
@@ -108,7 +108,7 @@ export function Juego({ estado, mostrar, enviar, onRevancha, onSalir }: Props) {
   const { visibles, girando, rodando, moviendo } = useAvance(estado);
   const [dialogo, setDialogo] = useState<'ayuda' | 'salir' | 'regla' | null>(null);
   const [aviso, setAviso] = useState('');
-  const { jugadores, turno, turnos, fase, regla, dado } = estado;
+  const { jugadores, turno, turnos, fase, regla, dado, ganador } = estado;
   const actual = jugadores[turno]!;
   const avanzando = dado !== null && (girando || moviendo);
   const cerrar = () => setDialogo(null);
@@ -156,11 +156,16 @@ export function Juego({ estado, mostrar, enviar, onRevancha, onSalir }: Props) {
     : sorteando ? 'portada'
     : visibles[turno] === META && !avanzando ? 'estrella' : fase.tipo === 'tirar' ? 'turno' : 'seguir';
   useEffect(() => { if (modo === 'estrella' || modo === 'final') sonar(modo); }, [modo]);
+  // Con la ficha en camino, la reacción delataría lo que viene.
+  const animos = useMemo(
+    () => (avanzando ? jugadores.map(() => null) : animosDe({ jugadores, turno, fase, ganador })),
+    [avanzando, jugadores, turno, fase, ganador],
+  );
   const dadoVisible = avanzando ? dado : null;
   const grinch = regla !== null;
   useEffect(() => {
-    mostrar({ jugadores, posiciones, turno: sorteando ? null : protagonista, modo, dado: dadoVisible, girando, grinch });
-  }, [mostrar, jugadores, posiciones, protagonista, sorteando, modo, dadoVisible, girando, grinch]);
+    mostrar({ jugadores, posiciones, animos, turno: sorteando ? null : protagonista, modo, dado: dadoVisible, girando, grinch });
+  }, [mostrar, jugadores, posiciones, animos, protagonista, sorteando, modo, dadoVisible, girando, grinch]);
 
   // Un doble toque no debe pulsar también el botón de la pantalla siguiente.
   const ultimoCambio = useRef(0);

@@ -68,8 +68,9 @@ export function Registro({ inicial, mostrar, onEmpezar }: Props) {
   useEffect(() => {
     const letras = crearSiglas(grupo.map((p) => p.nombre));
     mostrar({
-      jugadores: grupo.map((p, id) => ({ id, nombre: p.nombre, siglas: letras[id]!, personaje: p.personaje })),
+      jugadores: grupo.map((p, id) => ({ id, nombre: p.nombre, siglas: letras[id]!, personaje: p.personaje, sorbos: 0 })),
       posiciones: grupo.map(() => 0),
+      animos: grupo.map(() => null),
       turno: null,
       modo: 'portada',
       dado: null,

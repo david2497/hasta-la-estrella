@@ -5,6 +5,7 @@ import { PERSONAJES } from './dibujos.ts';
 import {
   CASILLAS, CIUDAD, crearPartida, crearSiglas, DURACION, elegirPersonaje, MAX_JUGADORES, META, reducir, repartirPremios, type Accion, type Carta, type Estado, type Fase,
 } from './reglas.ts';
+import { animosDe } from './vista.ts';
 
 function partida(n = 3, cambios: Partial<Estado> = {}): Estado {
   const nombres = Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: false, personaje: i }));
@@ -263,6 +264,23 @@ test('la bomba arde un rato al azar y castiga a quien le explota', () => {
   const sobreviviente = reducir(encendida, { tipo: 'explotar', jugador: null, fuera: [0, 1] });
   assert.deepEqual(esFase(sobreviviente, 'beber').tragos.map((t) => t.para), [0, 1]);
   assert.deepEqual(sobreviviente.jugadores.map((j) => j.bombas), [0, 0, 0]);
+});
+
+test('cada ficha actúa lo que le pasa a su dueño', () => {
+  const bomba = partida(4, { fase: { tipo: 'bomba', tema: 0, mecha: 20 } });
+  bomba.jugadores[1]!.sinAlcohol = true;
+  assert.deepEqual(animosDe(bomba), [null, null, null, null]);
+  // Quien cumple un reto no bebe, pero a cualquiera le puede explotar.
+  assert.deepEqual(animosDe(reducir(bomba, { tipo: 'explotar', jugador: 2, fuera: [0, 1] })), ['bebe', null, 'explota', null]);
+  assert.deepEqual(animosDe(reducir(bomba, { tipo: 'explotar', jugador: 1, fuera: [] })), [null, 'explota', null, null]);
+  assert.deepEqual(animosDe(reducir(bomba, { tipo: 'explotar', jugador: null, fuera: [0, 1, 2] })), ['bebe', null, 'bebe', null]);
+
+  const robo = reducir(conCartas(conCartas(partida(), 0, 'robar'), 1, 'escudo'), { tipo: 'jugarCarta', carta: 'robar', objetivo: 1, robada: 'escudo' });
+  assert.deepEqual(animosDe(robo), ['roba', 'robado', null]);
+
+  const pregunta = (elegida: number | 'tiempo' | null) =>
+    animosDe(partida(2, { fase: { tipo: 'pregunta', categoria: 'navidad', indice: 0, opciones: [0, 1], apuesta: 1, elegida } }));
+  assert.deepEqual([pregunta(null), pregunta(1), pregunta('tiempo'), pregunta(0)], [[null, null], [null, null], [null, null], ['festeja', null]]);
 });
 
 test('una carta recién recibida se puede usar al momento y el turno pasa', () => {

@@ -1,13 +1,13 @@
 import {
   Color, DirectionalLight, Fog, HemisphereLight, InstancedMesh, Material, MathUtils, Mesh, MeshBasicMaterial, NeutralToneMapping,
-  Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, PointLight, Scene, SpriteMaterial, Texture, Vector3, WebGLRenderer,
+  Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, PointLight, Scene, Sprite, SpriteMaterial, Texture, Vector3, WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CIUDAD, META } from '../reglas.ts';
 import type { Vista } from '../vista.ts';
 import { crearArbol } from './arbol.ts';
 import { crearDado } from './dado.ts';
-import { crearAro, crearFicha, crearTrineo, type FichaEscena } from './fichas.ts';
+import { animoActual, CAIDA, crearAro, crearFicha, crearTrineo, vivir, type FichaEscena } from './fichas.ts';
 import { COLOR_HORIZONTE, crearMundo } from './mundo.ts';
 import { anguloDe, CIMA, lugarEnParada, PARADAS, RUTA } from './ruta.ts';
 import { cargarLetras, texturaBrillo } from './texturas.ts';
@@ -20,6 +20,11 @@ const DURACION_DADO = 1.35;
 const LECTURA_DADO = 0.9;
 const DURACION_SALTO = 0.4;
 const DURACION_TRINEO = 2.6;
+/** Segundos que la cámara se queda con cada ficha que reacciona. */
+const VISITA = 2.8;
+/** Si reaccionan más, recorre solo las primeras: verlas todas juntas las deja diminutas. */
+const MAX_VISITAS = 3;
+const SORBOS_TOPE = 30;
 
 const enLaCima = (vista: Vista | null) => vista?.modo === 'estrella' || vista?.modo === 'final';
 
@@ -58,7 +63,8 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
   const luzEstrella = new PointLight('#ffb52e', 34, 13, 1.7);
   luzEstrella.position.set(0, CIMA + 1.6, 1.4);
 
-  const mundo = crearMundo(texturaBrillo());
+  const brillo = texturaBrillo();
+  const mundo = crearMundo(brillo);
   const arbol = crearArbol();
   const dado = crearDado();
   const trineo = crearTrineo();
@@ -73,6 +79,14 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
   confeti.frustumCulled = false;
   for (let i = 0; i < CONFETI; i++) confeti.setColorAt(i, new Color(['#ffc21a', '#ff2e5f', '#2ec4ff', '#22d160', '#c13dff'][i % 5]));
   escena.add(confeti);
+
+  // Humo de la bomba: solo explota una ficha a la vez.
+  const humo = Array.from({ length: 9 }, () => {
+    const nube = new Sprite(new SpriteMaterial({ map: brillo, color: '#3a2d4a', transparent: true, depthWrite: false }));
+    nube.visible = false;
+    escena.add(nube);
+    return nube;
+  });
 
   let vista: Vista | null = null;
   let pausada = reducido.matches;
@@ -233,6 +247,81 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
     }
   }
 
+  // ---- Reacciones ----
+
+  /** Las fichas que la cámara recorre, en orden; se queda con la última. */
+  let visitas: FichaEscena[] = [];
+  let relojVisitas = 0;
+
+  function reaccionar({ jugadores, animos, turno, modo }: Vista) {
+    const nuevas = new Set<FichaEscena>();
+    jugadores.forEach((j, i) => {
+      const ficha = fichas.get(j.id)!;
+      const animo = animos[i] ?? null;
+      ficha.ebriedad = Math.min(j.sorbos / SORBOS_TOPE, 1);
+      if (modo === 'portada') ficha.hollin = ficha.mareo = 0;
+      if (animo === ficha.animo) {
+        ficha.cayendo = false;
+      } else if (!animo && modo !== 'portada' && ficha.animo === 'explota' && ficha.relojAnimo >= 0 && ficha.relojAnimo < CAIDA) {
+        ficha.cayendo = true;
+      } else {
+        if (animo) nuevas.add(ficha);
+        ficha.animo = animo;
+        ficha.relojAnimo = 0;
+        ficha.cayendo = false;
+      }
+    });
+    // Un escudo o un espejo pueden sacar a alguien a mitad del recorrido.
+    visitas = visitas.filter((f) => f.animo && !f.cayendo);
+    if (!nuevas.size) return;
+    const actuan = [...fichas].filter(([, f]) => nuevas.has(f));
+    // Primero la bomba o a quien robaron; después quien tiene el turno y los demás.
+    const orden = ([id, { animo }]: [number, FichaEscena]) => (animo === 'explota' || animo === 'robado' ? 0 : id === turno ? 1 : 2);
+    const enOrden = actuan.sort((a, b) => orden(a) - orden(b)).map(([, f]) => f);
+    const explotada = enOrden.find((f) => f.animo === 'explota');
+    const enCurso = visitas.length;
+    if (explotada) visitas = [explotada];
+    else visitas = [...visitas, ...enOrden].slice(0, MAX_VISITAS);
+    if (!enCurso || explotada) relojVisitas = 0;
+    for (const ficha of enOrden) {
+      const lugar = Math.max(visitas.indexOf(ficha), 0);
+      const cerca = modo !== 'seguir' || (lugar === 0 && ficha === fichas.get(turno!));
+      // La cámara tarda un momento en llegar.
+      ficha.relojAnimo = cerca ? 0 : Math.min(0, relojVisitas - lugar * VISITA - 0.6);
+    }
+    if (explotada) soltarHumo(explotada);
+  }
+
+  function soltarHumo(ficha: FichaEscena) {
+    cancelar(humo);
+    if (pausada || reducido.matches) return;
+    const { position: centro, scale: { x: escala } } = ficha.grupo;
+    animar(1.9, (t) => {
+      humo.forEach((nube, i) => {
+        const angulo = i * 2.4;
+        const lejos = (0.25 + 0.75 * Math.sqrt(t)) * (0.6 + (i % 3) * 0.3) * escala;
+        nube.visible = true;
+        nube.position.set(centro.x + Math.sin(angulo) * lejos, centro.y + (0.4 + t * (0.9 + (i % 4) * 0.35)) * escala, centro.z + Math.cos(angulo) * lejos);
+        nube.scale.setScalar((0.9 + 1.9 * t) * escala);
+        nube.material.opacity = 0.95 * (1 - t) ** 1.4;
+      });
+    }, () => { for (const nube of humo) nube.visible = false; }, -Math.min(ficha.relojAnimo, 0), humo);
+  }
+
+  /** A quién miran la cámara y las demás fichas. */
+  function seguida(): FichaEscena | undefined {
+    const visita = visitas[Math.min(Math.floor(relojVisitas / VISITA), visitas.length - 1)];
+    if (visita && !pausada && !reducido.matches && vista?.modo === 'seguir') return visita;
+    return vista?.turno == null ? undefined : fichas.get(vista.turno);
+  }
+
+  /** Cuánto debe girar la ficha para mirar a la otra, sin torcerse demasiado. */
+  function giroHacia(ficha: FichaEscena, otra: FichaEscena | undefined): number {
+    if (!otra || otra === ficha || ficha.enTrineo) return 0;
+    const angulo = anguloDe(otra.grupo.position.clone().sub(ficha.grupo.position)) - ficha.grupo.rotation.y;
+    return MathUtils.clamp(MathUtils.euclideanModulo(angulo + Math.PI, Math.PI * 2) - Math.PI, -0.65, 0.65);
+  }
+
   function lanzarConfeti() {
     if (pausada) return;
     cancelar(confeti);
@@ -268,8 +357,8 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
 
   function moverCamara(dt: number): boolean {
     if (!vista) return false;
-    const { modo, turno } = vista;
-    const activa = turno === null ? undefined : fichas.get(turno);
+    const { modo } = vista;
+    const activa = seguida();
     let distancia: number;
     let elevacion: number;
     let angulo: number;
@@ -423,6 +512,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
 
     if (!pausada) {
       tiempo += dt;
+      relojVisitas += dt;
       if (vista?.modo === 'portada' || enLaCima(vista)) paseo += dt * 0.12;
     }
     const camaraMovida = moverCamara(dt);
@@ -437,10 +527,12 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
       aro.position.y += 0.05;
       aro.scale.setScalar(activa.grupo.scale.x * (1 + 0.06 * Math.sin(tiempo * 3)));
     }
-    // Quien tiene el turno repite su gesto; los demás esperan quietos.
+    // Quien tiene el turno repite su gesto; los demás miran a quien esté jugando o reaccionando.
+    const centroAtencion = seguida();
     for (const ficha of fichas.values()) {
-      ficha.reloj = ficha === activa && !ficha.enVuelo && !pausada ? ficha.reloj + dt : 0;
+      ficha.reloj = ficha === activa && !ficha.enVuelo && !pausada && !animoActual(ficha) ? ficha.reloj + dt : 0;
       ficha.gesto(ficha.reloj);
+      vivir(ficha, dt, tiempo, giroHacia(ficha, centroAtencion), pausada || reducido.matches);
     }
     mundo.uniformesNieve.tiempo.value = tiempo;
     arbol.actualizar(dt, tiempo, vista?.grinch ?? false, enLaCima(vista), reducido.matches || pausada);
@@ -480,6 +572,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
       if (nueva.modo === 'portada' && anterior?.modo !== 'portada') paseo = 0;
       if (enLaCima(nueva) && !enLaCima(anterior)) paseo = orbita.angulo;
       acomodarFichas(nueva, anterior === null);
+      reaccionar(nueva);
       if (nueva.girando && !anterior?.girando) {
         const valor = nueva.dado!;
         animar(DURACION_DADO, (t) => dado.rodar(valor, t), () => {
@@ -503,6 +596,8 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
       if (valor) {
         cancelar(confeti);
         confeti.visible = false;
+        cancelar(humo);
+        for (const nube of humo) nube.visible = false;
       }
       pintarPendiente = true;
     },

@@ -102,7 +102,8 @@ export type Fase =
   | { tipo: 'todos'; indice: number }
   | { tipo: 'bomba'; tema: number; mecha: number }
   | { tipo: 'repartir'; sorbos: number; luego: Luego }
-  | { tipo: 'beber'; tragos: Trago[]; luego: Luego }
+  /** `bomba`: a quién le explotó, si los tragos vienen de ahí. */
+  | { tipo: 'beber'; tragos: Trago[]; luego: Luego; bomba?: number }
   | { tipo: 'final' };
 
 export interface Estado {
@@ -220,7 +221,7 @@ function retoPara(e: Estado, id: number): string | null {
   return RETOS_SIN_ALCOHOL[sacar(e, 'sinAlcohol', RETOS_SIN_ALCOHOL.length)]!;
 }
 
-function beber(e: Estado, tragos: { para: number; sorbos: number; de?: number }[], luego: Luego = 'siguiente'): Fase {
+function beber(e: Estado, tragos: { para: number; sorbos: number; de?: number }[], luego: Luego = 'siguiente'): Extract<Fase, { tipo: 'beber' }> {
   return {
     tipo: 'beber',
     luego,
@@ -486,8 +487,11 @@ function aplicar(e: Estado, accion: Exclude<Accion, { tipo: 'reloj' }>): boolean
       const validos = pierden.every((id) => e.jugadores[id]) && new Set(pierden).size === pierden.length;
       // Sin explosión, tiene que haber quedado exactamente una persona.
       if (!validos || (jugador === null && fuera.length !== e.jugadores.length - 1)) return false;
-      if (jugador !== null) e.jugadores[jugador]!.bombas += 1;
       e.fase = beber(e, pierden.map((para) => ({ para, sorbos: SORBOS_BOMBA })));
+      if (jugador !== null) {
+        e.jugadores[jugador]!.bombas += 1;
+        e.fase.bomba = jugador;
+      }
       return true;
     }
 
