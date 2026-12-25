@@ -6,6 +6,7 @@ import {
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ruido } from './ruido.ts';
 import { CALLE, tramo } from './ruta.ts';
+import { unir } from './unir.ts';
 
 export const COLOR_HORIZONTE = '#ff8ac0';
 const COLORES_BUFANDA = ['#ff1f4b', '#1f8fff', '#ffc21a', '#14b85a'];
@@ -59,7 +60,7 @@ function crearEstrellas(azar: () => number): Points {
 }
 
 function crearSuelo(): Mesh {
-  const geometria = new PlaneGeometry(150, 150, 90, 90).rotateX(-Math.PI / 2);
+  const geometria = new PlaneGeometry(150, 150, 74, 74).rotateX(-Math.PI / 2);
   const p = geometria.getAttribute('position');
   // Nieve con manchas rosadas y celestes: un solo color plano se veía apagado.
   const [blanco, rosa, celeste, tono] = [new Color('#ffffff'), new Color('#ffc4e6'), new Color('#a8dcff'), new Color()];
@@ -78,8 +79,8 @@ function crearSuelo(): Mesh {
 }
 
 function crearBosque(azar: () => number): Group {
-  const copa = mergeGeometries([0, 1, 2].map((k) => new ConeGeometry(1.05 - k * 0.27, 1.35, 9).translate(0, 1.1 + k * 0.75, 0)));
-  const nieve = mergeGeometries([0, 1, 2].map((k) => new ConeGeometry(0.62 - k * 0.16, 0.72, 9).translate(0, 1.45 + k * 0.75, 0)));
+  const copa = mergeGeometries([0, 1, 2].map((k) => new ConeGeometry(1.05 - k * 0.27, 1.35, 9, 1, true).translate(0, 1.1 + k * 0.75, 0)));
+  const nieve = mergeGeometries([0, 1, 2].map((k) => new ConeGeometry(0.62 - k * 0.16, 0.72, 9, 1, true).translate(0, 1.45 + k * 0.75, 0)));
   const CANTIDAD = 90;
   const verdes = new InstancedMesh(copa, new MeshStandardMaterial({ color: '#0a9a5c', roughness: 0.95 }), CANTIDAD);
   const blancos = new InstancedMesh(nieve, new MeshStandardMaterial({ color: '#f1f6ff', roughness: 0.9 }), CANTIDAD);
@@ -115,7 +116,7 @@ function crearMunecos(): Group {
   const nieve = new MeshStandardMaterial({ color: '#f6f9ff', roughness: 0.9 });
   const negro = new MeshStandardMaterial({ color: '#2b2140', roughness: 0.8 });
   const naranja = new MeshStandardMaterial({ color: '#f08a2c', roughness: 0.7 });
-  const bola = new SphereGeometry(1, 16, 12);
+  const bola = new SphereGeometry(1, 14, 10);
   [0.12, 0.34, 0.52, 0.7].forEach((u, i) => {
     const muneco = new Group();
     for (const [radio, y] of [[0.42, 0.34], [0.29, 0.88], [0.2, 1.26]] as const) {
@@ -282,6 +283,11 @@ export function crearMundo(brillo: CanvasTexture) {
   const grupo = new Group();
   const { nieve, material } = crearNevada(azar);
   const cielo = crearCielo();
-  grupo.add(cielo, crearEstrellas(azar), crearSuelo(), crearBosque(azar), crearPueblo(brillo), crearRegalos(), crearMunecos(), crearFarol(brillo), nieve);
+  const fijo = new Group();
+  fijo.add(crearPueblo(brillo), crearRegalos(), crearMunecos(), crearFarol(brillo));
+  unir(fijo);
+  // La luz del piso va antes que halos y letreros: fundida, ya no se ordena sola por distancia.
+  for (const o of fijo.children) if (o instanceof Mesh && o.material.transparent) o.renderOrder = -1;
+  grupo.add(cielo, crearEstrellas(azar), crearSuelo(), crearBosque(azar), fijo, nieve);
   return { grupo, nieve, uniformesNieve: material.uniforms as { tiempo: { value: number }; alto: { value: number } } };
 }

@@ -7,8 +7,10 @@ import { CASILLAS, CIUDAD, type TipoCasilla } from '../reglas.ts';
 import { ruido } from './ruido.ts';
 import { anguloDe, BASE, CALLE, CIMA, PARADAS, radioFollaje, RUTA, tramo } from './ruta.ts';
 import { texturaBrillo, texturaCaramelo, texturaCasilla } from './texturas.ts';
+import { unir } from './unir.ts';
 
 const MEDIO_ANCHO = 0.6;
+const BRILLO_CASILLA = 0.38;
 const AUREA = Math.PI * (3 - Math.sqrt(5));
 const COLORES_LUZ = ['#ffc21a', '#ff2e5f', '#2ec4ff', '#d14dff'];
 const COLORES_GRINCH = ['#7dff2e', '#22e02a', '#c8ff2e', '#2eff8a'];
@@ -32,7 +34,7 @@ function crearFollaje(): Group {
   tronco.castShadow = true;
 
   // Cada rama es un cono que va de verde oscuro en la base a nieve en la punta.
-  const rama = new ConeGeometry(0.34, 1.25, 6, 3);
+  const rama = new ConeGeometry(0.34, 1.25, 6, 3, true);
   rama.translate(0, 0.3, 0);
   const verde = new Color('#00803c');
   const claro = new Color('#22d160');
@@ -69,30 +71,26 @@ function crearFollaje(): Group {
   return grupo;
 }
 
-function crearEsferas(): Group {
-  const grupo = new Group();
-  const geometria = new SphereGeometry(0.2, 20, 14);
+function crearEsferas(): InstancedMesh {
+  const CANTIDAD = 52;
+  const colores = ['#ff1f4b', '#ffc21a', '#1f9bff', '#c13dff'].map((c) => new Color(c));
+  const esferas = new InstancedMesh(new SphereGeometry(0.2, 14, 10), new MeshStandardMaterial({ roughness: 0.16, metalness: 0.55 }), CANTIDAD);
   const molde = new Object3D();
-  ['#ff1f4b', '#ffc21a', '#1f9bff', '#c13dff'].forEach((color, g) => {
-    const POR_COLOR = 13;
-    const esferas = new InstancedMesh(geometria, new MeshStandardMaterial({ color, roughness: 0.16, metalness: 0.55 }), POR_COLOR);
-    for (let i = 0; i < POR_COLOR; i++) {
-      const k = i * 4 + g;
-      const y = BASE + 0.35 + (1 - Math.sqrt(1 - (k + 0.5) / (POR_COLOR * 4))) * 7.6;
-      const { x, z } = enFollaje(k + 0.4, y, 0.1);
-      molde.position.set(x, y, z);
-      molde.scale.setScalar(MathUtils.lerp(1.15, 0.65, y / CIMA));
-      molde.updateMatrix();
-      esferas.setMatrixAt(i, molde.matrix);
-    }
-    grupo.add(esferas);
-  });
-  return grupo;
+  for (let i = 0; i < CANTIDAD; i++) {
+    const y = BASE + 0.35 + (1 - Math.sqrt(1 - (i + 0.5) / CANTIDAD)) * 7.6;
+    const { x, z } = enFollaje(i + 0.4, y, 0.1);
+    molde.position.set(x, y, z);
+    molde.scale.setScalar(MathUtils.lerp(1.15, 0.65, y / CIMA));
+    molde.updateMatrix();
+    esferas.setMatrixAt(i, molde.matrix);
+    esferas.setColorAt(i, colores[i % 4]!);
+  }
+  return esferas;
 }
 
 /** Cinta con espesor que sigue una ruta: nieve en la espiral, pan de jengibre en la calle. */
 function crearCinta(ruta: CatmullRomCurve3, color: string, manchas: string): Mesh {
-  const TRAMOS = 420;
+  const TRAMOS = 240;
   const vertices: number[] = [];
   const colores: number[] = [];
   const indices: number[] = [];
@@ -131,9 +129,8 @@ function crearBarandas(): Group {
         const { punto, afuera } = tramo(ruta, i / 160);
         return punto.addScaledVector(afuera, lado).setY(punto.y + 0.06);
       }));
-      const tubo = new Mesh(new TubeGeometry(borde, 420, 0.085, 8), material);
-      tubo.castShadow = true;
-      grupo.add(tubo);
+      // Sin sombra propia: la cinta que bordean ya la da.
+      grupo.add(new Mesh(new TubeGeometry(borde, 240, 0.085, 6), material));
     }
   }
   const { punto, avance } = tramo(CALLE, 0);
@@ -142,6 +139,7 @@ function crearBarandas(): Group {
   arco.rotation.y = anguloDe(avance);
   arco.castShadow = true;
   grupo.add(arco);
+  unir(grupo);
   return grupo;
 }
 
@@ -162,7 +160,7 @@ function crearLuces(brillo: PointsMaterial['map']): { grupo: Group; grupos: Grup
     lugares[i % 4]!.push(new Vector3(p.x + Math.sin(a) * 0.68, p.y - 0.2, p.z + Math.cos(a) * 0.68));
   }
 
-  const geometria = new SphereGeometry(0.065, 8, 6);
+  const geometria = new SphereGeometry(0.065, 8, 5);
   const molde = new Object3D();
   const grupos = lugares.map((puntos, g): GrupoLuces => {
     const normal = new Color(COLORES_LUZ[g]);
@@ -204,30 +202,50 @@ function crearEstrella(brillo: SpriteMaterial['map']) {
 
 function crearParadas() {
   const grupo = new Group();
-  const caras = Object.fromEntries(
-    [...new Set(CASILLAS)].map((tipo) => [tipo, texturaCasilla(tipo)]),
-  ) as Record<TipoCasilla, ReturnType<typeof texturaCasilla>>;
-  const aro = new CylinderGeometry(0.58, 0.64, 0.16, 36);
-  const cara = new CircleGeometry(0.51, 40).rotateX(-Math.PI / 2).translate(0, 0.085, 0);
-  const oro = new MeshStandardMaterial({ color: '#ffc83d', roughness: 0.28, metalness: 0.6 });
+  const cara = new CircleGeometry(0.51, 32).rotateX(-Math.PI / 2).translate(0, 0.085, 0);
+  const aros = new InstancedMesh(
+    new CylinderGeometry(0.58, 0.64, 0.16, 30), new MeshStandardMaterial({ color: '#ffc83d', roughness: 0.28, metalness: 0.6 }), CASILLAS.length,
+  );
+  aros.castShadow = aros.receiveShadow = true;
+  grupo.add(aros);
 
-  const materiales = CASILLAS.map((tipo, i) => {
+  const caras = new Map<TipoCasilla, InstancedMesh>();
+  for (const tipo of new Set(CASILLAS)) {
+    const dibujo = texturaCasilla(tipo);
+    const material = new MeshStandardMaterial({ map: dibujo, emissiveMap: dibujo, emissive: '#ffffff', emissiveIntensity: BRILLO_CASILLA, roughness: 0.55 });
+    // El color de cada copia dice cuánto brilla, no de qué color es: así una sola se enciende al pisarla.
+    material.onBeforeCompile = (sombreador) => {
+      sombreador.fragmentShader = sombreador.fragmentShader
+        .replace('#include <color_fragment>', '')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;');
+    };
+    const malla = new InstancedMesh(cara, material, CASILLAS.filter((t) => t === tipo).length);
+    malla.count = 0;
+    malla.receiveShadow = true;
+    caras.set(tipo, malla);
+    grupo.add(malla);
+  }
+
+  const molde = new Object3D();
+  molde.rotation.order = 'YXZ';
+  const brillo = new Color();
+  const encender = CASILLAS.map((tipo, i) => {
     const p = PARADAS[i + 1]!;
-    const material = new MeshStandardMaterial({ map: caras[tipo], emissiveMap: caras[tipo], emissive: '#ffffff', emissiveIntensity: 0.38, roughness: 0.55 });
-    const parada = new Group();
-    const base = new Mesh(aro, oro);
-    base.castShadow = base.receiveShadow = true;
-    const frente = new Mesh(cara, material);
-    frente.receiveShadow = true;
-    parada.add(base, frente);
-    parada.position.set(p.x, p.y + 0.17, p.z);
-    parada.rotation.order = 'YXZ';
+    molde.position.set(p.x, p.y + 0.17, p.z);
     // Inclinada hacia afuera para que el dibujo se lea desde la cámara; en la calle, casi plana.
-    parada.rotation.set(i + 1 < CIUDAD ? 0.1 : 0.3, anguloDe(p), 0);
-    grupo.add(parada);
-    return material;
+    molde.rotation.set(i + 1 < CIUDAD ? 0.1 : 0.3, anguloDe(p), 0);
+    molde.updateMatrix();
+    aros.setMatrixAt(i, molde.matrix);
+    const malla = caras.get(tipo)!;
+    const lugar = malla.count++;
+    malla.setMatrixAt(lugar, molde.matrix);
+    malla.setColorAt(lugar, brillo.setScalar(1));
+    return (veces: number) => {
+      malla.setColorAt(lugar, brillo.setScalar(veces));
+      malla.instanceColor!.needsUpdate = true;
+    };
   });
-  return { grupo, materiales };
+  return { grupo, encender };
 }
 
 export type Arbol = ReturnType<typeof crearArbol>;
@@ -252,9 +270,9 @@ export function crearArbol() {
     grupo,
     /** Onda y destello en la parada recién pisada; t va de 0 a 1. */
     destello(posicion: number, t: number) {
-      const material = paradas.materiales[posicion - 1];
-      if (!material) return;
-      material.emissiveIntensity = 0.38 + 1.3 * (1 - t) ** 2;
+      const encender = paradas.encender[posicion - 1];
+      if (!encender) return;
+      encender(1 + (1.3 * (1 - t) ** 2) / BRILLO_CASILLA);
       onda.position.copy(PARADAS[posicion]!);
       onda.position.y += 0.3;
       onda.scale.setScalar(1 + t * 1.3);

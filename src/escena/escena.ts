@@ -1,5 +1,5 @@
 import {
-  Color, DirectionalLight, Fog, HemisphereLight, InstancedMesh, Material, MathUtils, Mesh, MeshBasicMaterial, NeutralToneMapping,
+  Color, DirectionalLight, Fog, Group, HemisphereLight, InstancedMesh, Material, MathUtils, Mesh, MeshBasicMaterial, NeutralToneMapping,
   Object3D, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, PointLight, Scene, Sprite, SpriteMaterial, Texture, Vector3, WebGLRenderer,
 } from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -7,7 +7,7 @@ import { CIUDAD, META } from '../reglas.ts';
 import type { Vista } from '../vista.ts';
 import { crearArbol } from './arbol.ts';
 import { crearDado } from './dado.ts';
-import { animoActual, CAIDA, crearAro, crearFicha, crearTrineo, vivir, type FichaEscena } from './fichas.ts';
+import { animoActual, CAIDA, crearAro, crearFicha, crearFichaDeEnsayo, crearTrineo, vivir, type FichaEscena } from './fichas.ts';
 import { COLOR_HORIZONTE, crearMundo } from './mundo.ts';
 import { anguloDe, CIMA, lugarEnParada, PARADAS, RUTA } from './ruta.ts';
 import { cargarLetras, texturaBrillo } from './texturas.ts';
@@ -42,7 +42,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
   render.toneMappingExposure = 1;
   render.shadowMap.enabled = true;
   render.shadowMap.type = PCFShadowMap;
-  contenedor.append(lienzo);
+  render.shadowMap.autoUpdate = false;
 
   const escena = new Scene();
   const niebla = new Fog(COLOR_HORIZONTE, 30, 90);
@@ -488,6 +488,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
   let cuadro = 0;
   let previo = 0;
   let tiempo = 0;
+  let sombraAlDia = false;
 
   function ciclo(ahora: number) {
     cuadro = requestAnimationFrame(ciclo);
@@ -536,6 +537,9 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
     }
     mundo.uniformesNieve.tiempo.value = tiempo;
     arbol.actualizar(dt, tiempo, vista?.grinch ?? false, enLaCima(vista), reducido.matches || pausada);
+    // Las sombras se rehacen un cuadro sí y otro no: un sesentavo de atraso no se ve. En pausa no hay cuadro siguiente.
+    sombraAlDia = pausada || !sombraAlDia;
+    render.shadowMap.needsUpdate = sombraAlDia;
     render.render(escena, camara);
     if (!document.hidden) vigilarCalidad(segundos);
   }
@@ -563,6 +567,20 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
   const observador = new ResizeObserver(medidas);
   observador.observe(contenedor);
   aplicarCalidad();
+
+  // Los sombreadores se preparan antes de mostrar nada: a media partida congelarían la pantalla.
+  const fichaDeEnsayo = crearFichaDeEnsayo();
+  const ensayo = new Group();
+  ensayo.add(trineo, fichaDeEnsayo.grupo);
+  await Promise.race([
+    Promise.all([render.compileAsync(escena, camara), render.compileAsync(ensayo, camara, escena)]),
+    // Si se pierde el contexto, three se queda esperando para siempre; y si el equipo tarda demasiado, mejor mostrar ya.
+    new Promise<void>((seguir) => {
+      lienzo.addEventListener('webglcontextlost', () => seguir(), { once: true });
+      setTimeout(seguir, 4000);
+    }),
+  ]);
+  contenedor.append(lienzo);
 
   return {
     mostrar(nueva: Vista) {
@@ -619,6 +637,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
           m.dispose();
         }
       });
+      fichaDeEnsayo.liberar();
       escena.environment?.dispose();
       render.dispose();
       render.forceContextLoss();

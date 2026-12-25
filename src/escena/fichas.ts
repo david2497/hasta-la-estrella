@@ -1,23 +1,27 @@
 import {
-  BoxGeometry, CatmullRomCurve3, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial,
+  BoxGeometry, CatmullRomCurve3, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial,
   Shape, SphereGeometry, Sprite, SpriteMaterial, TorusGeometry, TubeGeometry, Vector3, type BufferGeometry, type Object3D,
 } from 'three';
 import { PERSONAJES } from '../dibujos.ts';
 import type { Animo } from '../vista.ts';
 import { texturaSiglas } from './texturas.ts';
+import { unir } from './unir.ts';
 
 type Trio = readonly [number, number, number];
 
 // ---- Piezas compartidas: de tamaño 1, cada figura las escala ----
 
 const esfera = new SphereGeometry(1, 20, 14);
+/** Para lo chico: a su tamaño no se distinguen de la otra. */
+const esferaMediana = new SphereGeometry(1, 14, 10);
+const esferaChica = new SphereGeometry(1, 10, 8);
 const cilindro = new CylinderGeometry(1, 1, 1, 20);
-const cono = new ConeGeometry(1, 1, 18);
+const cono = new ConeGeometry(1, 1, 16);
 const cubo = new BoxGeometry(1, 1, 1);
-const rosca = new TorusGeometry(1, 0.28, 10, 26).rotateX(Math.PI / 2);
+const rosca = new TorusGeometry(1, 0.28, 8, 22).rotateX(Math.PI / 2);
 
 /** Gorro largo con la punta caída hacia un lado; la base queda en y = 0. */
-const gorro = new ConeGeometry(0.31, 0.95, 22, 8).translate(0, 0.475, 0);
+const gorro = new ConeGeometry(0.31, 0.95, 18, 6, true).translate(0, 0.475, 0);
 {
   const p = gorro.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
@@ -35,10 +39,10 @@ const cabezaMordida = (() => {
   contorno.absarc(0, 0, 0.3, (80 * Math.PI) / 180, (375 * Math.PI) / 180);
   contorno.quadraticCurveTo(...en(30, 0.12), ...en(47, 0.25));
   contorno.quadraticCurveTo(...en(65, 0.12), ...en(80, 0.3));
-  return new ExtrudeGeometry(contorno, { depth: 0.1, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 3, curveSegments: 24 }).translate(0, 0, -0.05);
+  return new ExtrudeGeometry(contorno, { depth: 0.1, bevelSize: 0.03, bevelThickness: 0.03, bevelSegments: 2, curveSegments: 16 }).translate(0, 0, -0.05);
 })();
 const glaseado = new TubeGeometry(
-  new CatmullRomCurve3(Array.from({ length: 7 }, (_, i) => new Vector3((i - 3) * 0.045, i % 2 ? 0.025 : -0.025, 0))), 24, 0.018, 6,
+  new CatmullRomCurve3(Array.from({ length: 7 }, (_, i) => new Vector3((i - 3) * 0.045, i % 2 ? 0.025 : -0.025, 0))), 18, 0.018, 5,
 );
 const sonrisa = new TorusGeometry(0.13, 0.02, 6, 18, Math.PI * 0.8).rotateZ(Math.PI * 1.1);
 
@@ -69,7 +73,9 @@ function material(color: string, nombre: keyof typeof ACABADOS = 'mate'): MeshSt
   if (hecho) return hecho;
 
   const { rugoso, filo, grano = 0, brillo = 0, opaco = 1, emite }: Acabado = ACABADOS[nombre];
-  const m = new MeshStandardMaterial({ color, roughness: rugoso, transparent: opaco < 1, opacity: opaco, depthWrite: opaco === 1 });
+  const m = new MeshStandardMaterial({ color, transparent: opaco < 1, opacity: opaco, depthWrite: opaco === 1 });
+  // Va en los vértices: así las piezas de distinto acabado se funden en una sola.
+  m.userData.porVertice = { acabado: [rugoso, filo, grano, brillo] };
   if (emite) {
     m.emissive.set(emite[0]);
     m.emissiveIntensity = emite[1];
@@ -77,28 +83,29 @@ function material(color: string, nombre: keyof typeof ACABADOS = 'mate'): MeshSt
   m.onBeforeCompile = (sombreador) => {
     sombreador.uniforms.tizne = tizne;
     sombreador.vertexShader = sombreador.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vPunto;')
-      // Las piezas son de tamaño 1 y se escalan: sin esto, el grano saldría estirado.
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPunto = position * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));');
+      .replace('#include <common>', '#include <common>\nattribute vec4 acabado;\nvarying vec4 vAcabado;\nvarying vec3 vPunto;')
+      // Sin la escala de la ficha: al respirar o aplastarse, el grano se deslizaría.
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAcabado = acabado;\nvPunto = position;');
     sombreador.fragmentShader = sombreador.fragmentShader
       .replace('#include <common>', `#include <common>
+        varying vec4 vAcabado;
         varying vec3 vPunto;
         uniform float tizne;
         float azarEn(vec3 p) {
           p = fract(p * 0.3183099 + 0.1) * 17.0;
           return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
         }`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vAcabado.x;')
       .replace('#include <opaque_fragment>', `
-        outgoingLight *= 1.0 + ${grano.toFixed(2)} * (azarEn(floor(vPunto * 42.0)) - 0.5);
+        outgoingLight *= 1.0 + vAcabado.z * (azarEn(floor(vPunto * 42.0)) - 0.5);
         float chispa = azarEn(floor(vPunto * 34.0) + 3.0);
-        outgoingLight += ${brillo.toFixed(2)} * step(0.93, chispa) * pow(max(0.0, sin(chispa * 400.0 + (vViewPosition.x + vViewPosition.y) * 7.0)), 3.0);
-        outgoingLight += vec3(1.0, 0.82, 0.55) * ${filo.toFixed(2)} * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+        outgoingLight += vAcabado.w * step(0.93, chispa) * pow(max(0.0, sin(chispa * 400.0 + (vViewPosition.x + vViewPosition.y) * 7.0)), 3.0);
+        outgoingLight += vec3(1.0, 0.82, 0.55) * vAcabado.y * pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
         float mancha = 0.5 + 0.5 * sin(vPunto.x * 11.0) * sin(vPunto.y * 13.0 + 1.0) * sin(vPunto.z * 12.0 + 2.0);
         outgoingLight = mix(outgoingLight, outgoingLight * 0.07 + 0.006, tizne * (0.78 + 0.22 * mancha));
         #include <opaque_fragment>`);
   };
-  // El código cambia con el acabado, no con el color: las fichas comparten los sombreadores.
-  m.customProgramCacheKey = () => `ficha-${nombre}`;
+  m.customProgramCacheKey = () => 'ficha';
   materiales.set(clave, m);
   return m;
 }
@@ -111,20 +118,21 @@ const PIEL = '#f0b08a';
 const CUERO = '#4a2a20';
 const ORO = '#ffc83d';
 /** Compartidos y sin tizne: los ojos quedan blancos aunque la cara esté negra. */
-const blancoOjo = new MeshStandardMaterial({ color: '#fdfbf7', roughness: 0.25 });
+const blancoOjo = new MeshStandardMaterial({ color: '#fdfbf7', roughness: 0.2 });
 const tintaOjo = new MeshStandardMaterial({ color: '#1d0a12', roughness: 0.2 });
-const rubor = new MeshStandardMaterial({ color: '#ff2f4a', roughness: 0.6 });
 
 function poner(
   padre: Object3D, geometria: BufferGeometry, acabado: string | MeshStandardMaterial, posicion: Trio, escala: number | Trio = 1, giro: Trio = [0, 0, 0],
 ): Mesh {
-  const pieza = new Mesh(geometria, typeof acabado === 'string' ? material(acabado) : acabado);
   const medidas: Trio = typeof escala === 'number' ? [escala, escala, escala] : escala;
+  const mayor = Math.max(...medidas);
+  const forma = geometria !== esfera || mayor > 0.2 ? geometria : mayor > 0.085 ? esferaMediana : esferaChica;
+  const pieza = new Mesh(forma, typeof acabado === 'string' ? material(acabado) : acabado);
   pieza.position.set(...posicion);
   pieza.scale.set(...medidas);
   pieza.rotation.set(...giro);
   // La sombra de los detalles no se nota y cuesta igual que la de las piezas grandes.
-  pieza.castShadow = Math.max(...medidas) > 0.15;
+  pieza.castShadow = mayor > 0.15;
   padre.add(pieza);
   return pieza;
 }
@@ -143,6 +151,13 @@ function grupoEn(padre: Object3D, posicion: Trio): Group {
   return grupo;
 }
 
+/** Lo que se mueve por su cuenta. Todo lo demás se funde al terminar la ficha. */
+function articulacion(padre: Object3D, posicion: Trio): Group {
+  const grupo = grupoEn(padre, posicion);
+  grupo.userData.suelto = true;
+  return grupo;
+}
+
 /** La parte de la cara que se mueve. */
 interface Cara {
   /** `abierto` de 0 a 1; `x` e `y` desvían las pupilas, en radios del ojo. */
@@ -154,33 +169,41 @@ interface Cara {
 function ojos(
   padre: Object3D, x: number, y: number, z: number, r: number, mirada: readonly [Trio, Trio] = [[0, 0, 0], [0, 0, 0]], blanco = true,
 ): Cara {
-  const pares = [-1, 1].map((lado, i) => {
+  // Los dos ojos hacen siempre lo mismo, así que van juntos.
+  const par = articulacion(padre, [0, y, z]);
+  const pupilas = articulacion(par, [0, 0, 0]);
+  const cejas = articulacion(padre, [0, y, z]);
+  cejas.visible = false;
+  const alzada = Math.max(r, 0.06);
+  [-1, 1].forEach((lado, i) => {
     const [dx, dy] = mirada[i]!;
-    const ojo = grupoEn(padre, [lado * x, y, z]);
-    if (blanco) poner(ojo, esfera, blancoOjo, [0, 0, 0], r);
-    const pupila = poner(ojo, esfera, tintaOjo, [dx, dy, blanco ? r * 0.62 : 0], blanco ? r * 0.55 : r);
-    const ceja = poner(padre, cubo, tintaOjo, [lado * x, y + Math.max(r, 0.06) * 1.05, z + Math.max(r, 0.06) * 0.85], [0.13, 0.035, 0.04], [0, 0, lado * 0.5]);
-    ceja.visible = false;
-    return { ojo, pupila, ceja, dx, dy };
+    if (blanco) poner(par, esfera, blancoOjo, [lado * x, 0, 0], r);
+    poner(pupilas, esfera, tintaOjo, [lado * x + dx, dy, blanco ? r * 0.62 : 0], blanco ? r * 0.55 : r);
+    poner(cejas, cubo, tintaOjo, [lado * x, alzada * 1.05, alzada * 0.85], [0.13, 0.035, 0.04], [0, 0, lado * 0.5]);
   });
   return {
     mirar(abierto, mx, my) {
-      for (const { ojo, pupila, dx, dy } of pares) {
-        ojo.scale.y = Math.max(abierto, 0.12);
-        if (blanco) pupila.position.set(dx + mx * r, dy + my * r, pupila.position.z);
-      }
+      par.scale.y = Math.max(abierto, 0.12);
+      if (blanco) pupilas.position.set(mx * r, my * r, 0);
     },
-    enojar(si) { for (const { ceja } of pares) ceja.visible = si; },
+    enojar(si) { cejas.visible = si; },
   };
 }
 
-/** Mejillas y nariz que se van poniendo rojas con los tragos. */
-function colorete(padre: Object3D, r: number, ...puntos: Trio[]): Mesh[] {
-  return puntos.map((punto) => {
-    const mancha = poner(padre, esfera, rubor, punto, r);
-    mancha.userData.r = r;
-    return mancha;
-  });
+/** Mejillas y nariz que se van poniendo rojas con los tragos: crecen con la ebriedad, de 0 a 1. */
+function colorete(padre: Object3D, r: number, ...puntos: Trio[]): (ebriedad: number) => void {
+  const manchas = new InstancedMesh(esferaChica, new MeshStandardMaterial({ color: '#ff2f4a', roughness: 0.6 }), puntos.length);
+  padre.add(manchas);
+  const lugar = new Matrix4();
+  let puesta = -1;
+  return (ebriedad) => {
+    if (ebriedad === puesta) return;
+    puesta = ebriedad;
+    manchas.visible = ebriedad > 0.06;
+    const radio = r * (0.55 + 0.45 * ebriedad);
+    puntos.forEach((punto, i) => manchas.setMatrixAt(i, lugar.makeScale(radio, radio, radio).setPosition(...punto)));
+    manchas.instanceMatrix.needsUpdate = true;
+  };
 }
 
 function pies(padre: Object3D, x: number, color: string, r = 0.13): void {
@@ -210,7 +233,7 @@ interface Modelo {
   /** Gesto de su turno a los `s` segundos. Con 0 queda en reposo. */
   gesto: (s: number) => void;
   cara: Cara;
-  colorete: Mesh[];
+  sonrojar: (ebriedad: number) => void;
   /** Adonde se lleva la jarra. */
   boca: Trio;
 }
@@ -238,7 +261,7 @@ function santa(raiz: Group): Modelo {
   return {
     alto: 1.85,
     cara,
-    colorete: colorete(cabeza, 0.08, [-0.18, -0.03, 0.2], [0.18, -0.03, 0.2], [0, 0.02, 0.29]),
+    sonrojar: colorete(cabeza, 0.08, [-0.18, -0.03, 0.2], [0.18, -0.03, 0.2], [0, 0.02, 0.29]),
     boca: [0, 0.87, 0.36],
     gesto(s) {
       raiz.rotation.z = Math.sin(s * 1.9) * 0.17;
@@ -255,7 +278,7 @@ function reno(raiz: Group): Modelo {
   poner(raiz, esfera, tela(claro), [0, 0.38, 0.1], [0.2, 0.26, 0.2]);
   for (const lado of [-1, 1]) poner(raiz, esfera, tela(pelo), [lado * 0.29, 0.45, 0.1], [0.08, 0.17, 0.09], [0, 0, lado * 0.45]);
   bufanda(raiz, 0.72, 0.2, '#10c46c');
-  const cabeza = grupoEn(raiz, [0, 0.93, 0.03]);
+  const cabeza = articulacion(raiz, [0, 0.93, 0.03]);
   poner(cabeza, esfera, tela(pelo), [0, 0, 0], [0.25, 0.26, 0.25]);
   poner(cabeza, esfera, claro, [0, -0.08, 0.2], [0.18, 0.14, 0.16]);
   poner(cabeza, esfera, material('#ff2a40', 'nariz'), [0, -0.01, 0.37], 0.1);
@@ -270,7 +293,7 @@ function reno(raiz: Group): Modelo {
   return {
     alto: 1.7,
     cara,
-    colorete: colorete(cabeza, 0.07, [-0.18, 0, 0.16], [0.18, 0, 0.16]),
+    sonrojar: colorete(cabeza, 0.07, [-0.18, 0, 0.16], [0.18, 0, 0.16]),
     boca: [0, 0.8, 0.42],
     gesto(s) {
       const fuerza = Math.max(0, Math.sin(s * 1.6));
@@ -291,7 +314,7 @@ function muñeco(raiz: Group): Modelo {
     palo(raiz, CUERO, [lado * 0.42, 0.93, 0.07], [lado * 0.52, 0.88, 0.1], 0.022);
   }
   bufanda(raiz, 0.97, 0.18, ROJO);
-  const cabeza = grupoEn(raiz, [0, 1.15, 0]);
+  const cabeza = articulacion(raiz, [0, 1.15, 0]);
   poner(cabeza, esfera, nieve, [0, 0, 0], 0.23);
   poner(cabeza, cono, '#f07f1f', [0, -0.01, 0.35], [0.06, 0.3, 0.06], [Math.PI / 2, 0, 0]);
   const cara = ojos(cabeza, 0.09, 0.07, 0.2, 0.042, undefined, false);
@@ -302,7 +325,7 @@ function muñeco(raiz: Group): Modelo {
   return {
     alto: 1.72,
     cara,
-    colorete: colorete(cabeza, 0.055, [-0.14, -0.04, 0.17], [0.14, -0.04, 0.17]),
+    sonrojar: colorete(cabeza, 0.055, [-0.14, -0.04, 0.17], [0.14, -0.04, 0.17]),
     boca: [0, 1.02, 0.27],
     gesto(s) {
       // La cabeza salta, da una vuelta en el aire y cae en su sitio.
@@ -323,7 +346,7 @@ function pinguino(raiz: Group): Modelo {
   const cara = ojos(raiz, 0.1, 0.83, 0.25, 0.065);
   poner(raiz, cono, '#f59a1b', [0, 0.72, 0.36], [0.085, 0.2, 0.06], [Math.PI / 2, 0, 0]);
   const aletas = [-1, 1].map((lado) => {
-    const aleta = grupoEn(raiz, [lado * 0.32, 0.68, 0]);
+    const aleta = articulacion(raiz, [lado * 0.32, 0.68, 0]);
     poner(aleta, esfera, material(lomo, 'pulido'), [lado * 0.05, -0.17, 0.02], [0.05, 0.21, 0.11]);
     return aleta;
   });
@@ -334,7 +357,7 @@ function pinguino(raiz: Group): Modelo {
   return {
     alto: 1.2,
     cara,
-    colorete: colorete(raiz, 0.055, [-0.19, 0.73, 0.22], [0.19, 0.73, 0.22]),
+    sonrojar: colorete(raiz, 0.055, [-0.19, 0.73, 0.22], [0.19, 0.73, 0.22]),
     boca: [0, 0.68, 0.46],
     gesto(s) {
       raiz.rotation.z = Math.sin(s * 5) * 0.17;
@@ -363,7 +386,7 @@ function galleta(raiz: Group): Modelo {
   return {
     alto: 1.4,
     cara,
-    colorete: colorete(raiz, 0.05, [-0.18, 1.01, 0.06], [0.18, 1.01, 0.06]),
+    sonrojar: colorete(raiz, 0.05, [-0.18, 1.01, 0.06], [0.18, 1.01, 0.06]),
     boca: [0, 0.99, 0.16],
     gesto(s) {
       // Gira como moneda y descansa de frente.
@@ -384,7 +407,7 @@ function duende(raiz: Group): Modelo {
   poner(raiz, cono, tela(verde), [0, 0.55, 0], [0.33, 0.58, 0.3]);
   poner(raiz, rosca, ROJO, [0, 0.47, 0], [0.215, 0.2, 0.2]);
   const brazos = [-1, 1].map((lado) => {
-    const brazo = grupoEn(raiz, [lado * 0.15, 0.68, 0.02]);
+    const brazo = articulacion(raiz, [lado * 0.15, 0.68, 0.02]);
     poner(brazo, esfera, tela(verde), [lado * 0.12, -0.08, 0], [0.16, 0.07, 0.07], [0, 0, lado * -0.6]);
     poner(brazo, esfera, PIEL, [lado * 0.25, -0.17, 0], 0.07);
     return brazo;
@@ -400,7 +423,7 @@ function duende(raiz: Group): Modelo {
   return {
     alto: 1.85,
     cara,
-    colorete: colorete(raiz, 0.068, [-0.15, 0.86, 0.17], [0.15, 0.86, 0.17], [0, 0.89, 0.25]),
+    sonrojar: colorete(raiz, 0.068, [-0.15, 0.86, 0.17], [0.15, 0.86, 0.17], [0, 0.89, 0.25]),
     boca: [0, 0.82, 0.27],
     gesto(s) {
       const brinco = Math.abs(Math.sin(s * 3.6));
@@ -414,9 +437,9 @@ function pavo(raiz: Group): Modelo {
   const plumaje = '#b05a22';
   const COLORES = ['#a31fd1', '#ff7a14', '#2ec4ff', '#ff1f4b', '#2ec4ff', '#ff7a14', '#a31fd1'];
   const cola = COLORES.map((color, i) => {
-    const pluma = grupoEn(raiz, [0, 0.42, -0.2 - Math.abs(i - 3) * 0.012]);
+    const pluma = articulacion(raiz, [0, 0.42, -0.2 - Math.abs(i - 3) * 0.012]);
     poner(pluma, esfera, material(color, 'pulido'), [0, 0.42, 0], [0.12, 0.33, 0.04]);
-    poner(pluma, esfera, '#ffe08a', [0, 0.6, 0.02], [0.06, 0.09, 0.035]);
+    poner(pluma, esfera, material('#ffe08a', 'pulido'), [0, 0.6, 0.02], [0.06, 0.09, 0.035]);
     return pluma;
   });
   for (const lado of [-1, 1]) {
@@ -427,7 +450,7 @@ function pavo(raiz: Group): Modelo {
   poner(raiz, esfera, '#cf8c54', [0, 0.42, 0.12], [0.24, 0.23, 0.24]);
   for (const lado of [-1, 1]) poner(raiz, esfera, plumaje, [lado * 0.32, 0.46, 0.02], [0.07, 0.17, 0.2], [0, 0, lado * 0.25]);
   poner(raiz, esfera, plumaje, [0, 0.75, 0.13], [0.12, 0.22, 0.12]);
-  const cabeza = grupoEn(raiz, [0, 0.97, 0.16]);
+  const cabeza = articulacion(raiz, [0, 0.97, 0.16]);
   poner(cabeza, esfera, plumaje, [0, 0, 0], 0.17);
   const cara = ojos(cabeza, 0.075, 0.05, 0.12, 0.06, [[0.015, 0, 0], [-0.015, 0, 0]]);
   poner(cabeza, cono, ORO, [0, -0.03, 0.22], [0.06, 0.16, 0.05], [Math.PI / 2, 0, 0]);
@@ -436,7 +459,7 @@ function pavo(raiz: Group): Modelo {
   return {
     alto: 1.62,
     cara,
-    colorete: colorete(cabeza, 0.05, [-0.12, -0.04, 0.1], [0.12, -0.04, 0.1]),
+    sonrojar: colorete(cabeza, 0.05, [-0.12, -0.04, 0.1], [0.12, -0.04, 0.1]),
     boca: [0, 0.9, 0.45],
     gesto(s) {
       // Presume la cola: de abanico recogido a rueda completa.
@@ -465,11 +488,12 @@ function tarro(raiz: Group): Modelo {
   palo(raiz, CUERO, [-0.3, 0.55, 0.05], [-0.48, 0.42, 0.14], 0.035);
   poner(raiz, esfera, BLANCO, [-0.5, 0.41, 0.15], 0.085);
   gorroFiesta(raiz, [-0.02, 1.13, -0.02], 0.72, ROJO, -0.18);
-  const gota = poner(raiz, esfera, BLANCO, [-0.34, 0.9, 0.1], 0.001);
+  const gota = articulacion(raiz, [-0.34, 0.9, 0.1]);
+  poner(gota, esferaChica, BLANCO, [0, 0, 0]).castShadow = false;
   return {
     alto: 1.75,
     cara,
-    colorete: colorete(raiz, 0.055, [-0.22, 0.53, 0.23], [0.22, 0.53, 0.23]),
+    sonrojar: colorete(raiz, 0.055, [-0.22, 0.53, 0.23], [0.22, 0.53, 0.23]),
     boca: [0, 0.5, 0.36],
     gesto(s) {
       // Se inclina y se le va escurriendo la espuma.
@@ -515,20 +539,24 @@ export interface FichaEscena extends Modelo {
   liberar: () => void;
 }
 
+/** El tarro usa todos los sombreadores de las fichas: prepararlo a él los deja listos para las demás. */
+export const crearFichaDeEnsayo = () => crearFicha(MODELOS.indexOf(tarro), '');
+
 export function crearFicha(personaje: number, siglas: string): FichaEscena {
   taller = { materiales: new Map(), tizne: { value: 0 } };
-  const { materiales, tizne } = taller;
+  const { tizne } = taller;
   const figura = new Group();
   const vida = grupoEn(figura, [0, 0, 0]);
-  const raiz = grupoEn(vida, [0, 0, 0]);
+  const raiz = articulacion(vida, [0, 0, 0]);
   const modelo = MODELOS[personaje]!(raiz);
   modelo.gesto(0);
-  const jarra = grupoEn(vida, modelo.boca);
+  const jarra = articulacion(vida, modelo.boca);
   poner(jarra, cilindro, material('#f2a516', 'cerveza'), [0, 0, 0], [0.1, 0.2, 0.1]);
   poner(jarra, cilindro, material('#fff3d0', 'vidrio'), [0, 0, 0], [0.12, 0.23, 0.12]);
   poner(jarra, rosca, material('#ffe3a3', 'pulido'), [0.14, 0, 0], [0.06, 0.07, 0.07], [Math.PI / 2, 0, 0]);
   for (const [x, z] of [[0, 0], [0.06, 0.03], [-0.06, 0.02], [0, -0.06]] as const) poner(jarra, esfera, BLANCO, [x, 0.12, z], 0.07);
   jarra.visible = false;
+  unir(vida);
 
   const letrero = new Sprite(new SpriteMaterial({ map: texturaSiglas(siglas, PERSONAJES[personaje]!.color), transparent: true }));
   letrero.position.y = modelo.alto + 0.36;
@@ -539,7 +567,13 @@ export function crearFicha(personaje: number, siglas: string): FichaEscena {
   function liberar() {
     letrero.material.map?.dispose();
     letrero.material.dispose();
-    for (const m of materiales.values()) m.dispose();
+    figura.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      // El colorete usa una esfera compartida: solo se sueltan sus copias.
+      if (o instanceof InstancedMesh) o.dispose();
+      else o.geometry.dispose();
+      (o.material as MeshStandardMaterial).dispose();
+    });
   }
   return {
     ...modelo, grupo, figura, vida, jarra, tizne, posicion: 0, siglas, personaje, reloj: 0, enVuelo: false, enTrineo: false,
@@ -647,11 +681,7 @@ export function vivir(ficha: FichaEscena, dt: number, tiempo: number, giro: numb
   vida.scale.set(1 / Math.sqrt(estirar), estirar, 1 / Math.sqrt(estirar));
   cara.mirar(abierto * (1 - 0.35 * mareo), 0.35 * mareo * Math.cos(t * 7), 0.35 * mareo * Math.sin(t * 7));
   cara.enojar(animo === 'robado');
-  for (const mancha of ficha.colorete) {
-    mancha.visible = ebriedad > 0.06;
-    const r = mancha.userData.r as number * (0.55 + 0.45 * ebriedad);
-    mancha.scale.set(r, r, r);
-  }
+  ficha.sonrojar(ebriedad);
 }
 
 /** Aro luminoso bajo quien tiene el turno. */
