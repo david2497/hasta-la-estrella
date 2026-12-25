@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { CATEGORIAS, DINAMICAS, IDEAS_REGLA, TEMAS_BOMBA, TIPOS_DINAMICA, type CategoriaId } from './contenido.ts';
+import { cargarAvance, guardarAvance } from './guardado.ts';
 import { cartas, estrellas, Ficha, IconoCasilla, sinMovimiento, sorbos, Titulo } from './piezas.tsx';
 import {
   CARTAS, MAX_REGLA, META, repartirPremios, RULETA, SEGUNDOS_PREGUNTA, SORBOS_BOMBA,
@@ -7,6 +8,7 @@ import {
 } from './reglas.ts';
 import { Ruleta } from './Ruleta.tsx';
 import { sonar } from './sonido.ts';
+import { roboDe } from './vista.ts';
 
 interface Props {
   estado: Estado;
@@ -27,7 +29,7 @@ export function Panel(props: Props) {
     case 'categoria': return <ElegirCategoria {...props} />;
     case 'pregunta': return <Responder {...props} fase={fase} />;
     case 'ruleta': return <Girar {...props} fase={fase} />;
-    case 'regalo': return <Regalo key={`${fase.carta}-${fase.de}`} {...props} fase={fase} />;
+    case 'regalo': return <Regalo key={`${fase.carta}-${roboDe(props.estado)}`} {...props} fase={fase} />;
     case 'grinch': return <Grinch {...props} />;
     case 'todos': return <Todos {...props} fase={fase} />;
     case 'bomba': return <Bomba {...props} fase={fase} />;
@@ -241,23 +243,31 @@ function ElegirCategoria({ estado, enviar }: Props) {
 /** Segundos finales, con aviso y tictac. */
 const APURO = 5;
 
-function Contador({ onAgotado, children }: { onAgotado: () => void; children: ReactNode }) {
-  const [quedan, setQuedan] = useState(SEGUNDOS_PREGUNTA);
+/** Identifica este momento de la partida, para retomarlo si recargan la página. */
+const marcaDe = ({ turnos, fase }: Estado) => JSON.stringify([turnos, fase]);
+
+function Contador({ marca, onAgotado, children }: { marca: string; onAgotado: () => void; children: ReactNode }) {
+  const [quedan, setQuedan] = useState(() => Math.min(Math.max(cargarAvance(marca)?.falta ?? SEGUNDOS_PREGUNTA, 1), SEGUNDOS_PREGUNTA));
   const ref = useRef<HTMLDivElement>(null);
   // En un celular bajo las opciones quedarían fuera de la vista mientras corre el tiempo.
   useEffect(() => mostrarEtiqueta(ref.current!), []);
   useEffect(() => {
-    let falta = SEGUNDOS_PREGUNTA;
+    let falta = quedan;
+    guardarAvance(marca, { falta });
     const reloj = setInterval(() => {
       if (enPausa()) return;
       falta -= 1;
       setQuedan(falta);
-      if (falta === 0) {
+      guardarAvance(marca, { falta });
+      if (falta <= 0) {
         clearInterval(reloj);
         onAgotado();
       } else if (falta <= APURO) sonar('tic');
     }, 1000);
-    return () => clearInterval(reloj);
+    return () => {
+      clearInterval(reloj);
+      guardarAvance(marca, null);
+    };
   }, []);
 
   return (
@@ -305,7 +315,7 @@ function Responder({ estado, enviar, fase }: DeFase<'pregunta'>) {
   }
   return (
     <>
-      <Contador onAgotado={() => { sonar('fallo'); agotadoEn.current = performance.now(); enviar({ tipo: 'agotarTiempo' }); }}>
+      <Contador marca={marcaDe(estado)} onAgotado={() => { sonar('fallo'); agotadoEn.current = performance.now(); enviar({ tipo: 'agotarTiempo' }); }}>
         {cabecera}
       </Contador>
       <Titulo key="pregunta">{texto}</Titulo>
@@ -473,12 +483,20 @@ const ESTALLIDO = Array.from({ length: 28 }, (_, i) => {
 }).join(' ');
 
 const TICTAC = 500;
+const MOMENTOS = ['lista', 'encendida', 'explotada', 'corregir'] as const;
 const LISTA = new Intl.ListFormat('es');
 
 function Bomba({ estado, enviar, fase }: DeFase<'bomba'>) {
-  const [momento, setMomento] = useState<'lista' | 'encendida' | 'explotada' | 'corregir'>('lista');
-  const [fuera, setFuera] = useState<number[]>([]);
-  const falta = useRef(fase.mecha * 1000);
+  const marca = marcaDe(estado);
+  const [previo] = useState(() => cargarAvance(marca));
+  const [momento, setMomento] = useState(() => MOMENTOS.find((m) => m === previo?.momento) ?? 'lista');
+  const [fuera, setFuera] = useState(() => {
+    const ids = estado.jugadores.map((j) => j.id).filter((id) => previo?.fuera?.includes(id));
+    return ids.length < estado.jugadores.length ? ids : [];
+  });
+  // En una referencia: si el reloj dependiera de quién quedó fuera, cada toque retrasaría la mecha.
+  const fueraActual = useRef(fuera);
+  const falta = useRef(Math.min(previo?.falta ?? Infinity, fase.mecha * 1000));
   const cambioEn = useRef(0);
   const nombres = useRef<HTMLDivElement>(null);
   const tema = TEMAS_BOMBA[fase.tema % TEMAS_BOMBA.length]!;
@@ -495,15 +513,23 @@ function Bomba({ estado, enviar, fase }: DeFase<'bomba'>) {
     const reloj = setInterval(() => {
       if (enPausa()) return;
       falta.current -= TICTAC;
+      guardarAvance(marca, { falta: falta.current, momento, fuera: fueraActual.current });
       if (falta.current > 0) return sonar('tic', 0.4);
       sonar('explosion');
       cambioEn.current = performance.now();
       setMomento('explotada');
     }, TICTAC);
     return () => clearInterval(reloj);
-  }, [momento, sola]);
+  }, [momento, sola, marca]);
 
-  useEffect(() => { if (momento === 'encendida') mostrarEtiqueta(nombres.current!); }, [momento]);
+  useEffect(() => {
+    fueraActual.current = fuera;
+    guardarAvance(marca, { falta: falta.current, momento, fuera });
+  }, [marca, momento, fuera]);
+  useEffect(() => () => guardarAvance(marca, null), [marca]);
+
+  // Al recargar con una sola persona en juego, los nombres no están en pantalla.
+  useEffect(() => { if (momento === 'encendida' && nombres.current) mostrarEtiqueta(nombres.current); }, [momento]);
 
   // Un toque que iba a la pantalla anterior no debe confirmar los tragos.
   function explotar(jugador: number | null) {

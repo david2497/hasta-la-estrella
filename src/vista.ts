@@ -9,6 +9,8 @@ export interface Vista {
   posiciones: number[];
   /** Uno por jugador, en el mismo orden. */
   animos: (Animo | null)[];
+  /** Cambia con cada robo, para volver a actuarlo aunque sea entre las mismas personas. */
+  robo: string | null;
   turno: number | null;
   /** `estrella`: alguien acaba de llegar a la punta; `final`: ya hay ganador. */
   modo: 'portada' | 'turno' | 'seguir' | 'estrella' | 'final';
@@ -18,6 +20,10 @@ export interface Vista {
   /** Hay una regla del Grinch vigente. */
   grinch: boolean;
 }
+
+/** Distingue un robo del siguiente: a la misma persona le van quedando menos cartas. */
+export const roboDe = ({ jugadores, fase }: Pick<Estado, 'jugadores' | 'fase'>): string | null =>
+  (fase.tipo === 'regalo' && fase.de !== undefined ? `${fase.de}-${jugadores[fase.de]!.cartas.length}` : null);
 
 /** Qué le pasa a cada quien en esta fase. Quien juega sin alcohol cumple un reto: su ficha no bebe. */
 export function animosDe({ jugadores, turno, fase, ganador }: Pick<Estado, 'jugadores' | 'turno' | 'fase' | 'ganador'>): (Animo | null)[] {

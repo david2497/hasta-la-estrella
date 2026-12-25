@@ -25,6 +25,7 @@ const VISITA = 2.8;
 /** Si reaccionan más, recorre solo las primeras: verlas todas juntas las deja diminutas. */
 const MAX_VISITAS = 3;
 const SORBOS_TOPE = 30;
+const DURACION_HUMO = 1.9;
 
 const enLaCima = (vista: Vista | null) => vista?.modo === 'estrella' || vista?.modo === 'final';
 
@@ -252,15 +253,18 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
   /** Las fichas que la cámara recorre, en orden; se queda con la última. */
   let visitas: FichaEscena[] = [];
   let relojVisitas = 0;
+  let roboActuado: string | null = null;
 
-  function reaccionar({ jugadores, animos, turno, modo }: Vista) {
+  function reaccionar({ jugadores, animos, robo, turno, modo }: Vista) {
+    const otroRobo = robo !== null && robo !== roboActuado;
+    roboActuado = robo;
     const nuevas = new Set<FichaEscena>();
     jugadores.forEach((j, i) => {
       const ficha = fichas.get(j.id)!;
       const animo = animos[i] ?? null;
       ficha.ebriedad = Math.min(j.sorbos / SORBOS_TOPE, 1);
       if (modo === 'portada') ficha.hollin = ficha.mareo = 0;
-      if (animo === ficha.animo) {
+      if (animo === ficha.animo && !(animo && otroRobo)) {
         ficha.cayendo = false;
       } else if (!animo && modo !== 'portada' && ficha.animo === 'explota' && ficha.relojAnimo >= 0 && ficha.relojAnimo < CAIDA) {
         ficha.cayendo = true;
@@ -272,7 +276,7 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
       }
     });
     // Un escudo o un espejo pueden sacar a alguien a mitad del recorrido.
-    visitas = visitas.filter((f) => f.animo && !f.cayendo);
+    visitas = visitas.filter((f) => f.animo && !f.cayendo && !nuevas.has(f));
     if (!nuevas.size) return;
     const actuan = [...fichas].filter(([, f]) => nuevas.has(f));
     // Primero la bomba o a quien robaron; después quien tiene el turno y los demás.
@@ -294,9 +298,9 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
 
   function soltarHumo(ficha: FichaEscena) {
     cancelar(humo);
-    if (pausada || reducido.matches) return;
+    if (pausada || reducido.matches || ficha.relojAnimo >= DURACION_HUMO) return;
     const { position: centro, scale: { x: escala } } = ficha.grupo;
-    animar(1.9, (t) => {
+    animar(DURACION_HUMO, (t) => {
       humo.forEach((nube, i) => {
         const angulo = i * 2.4;
         const lejos = (0.25 + 0.75 * Math.sqrt(t)) * (0.6 + (i % 3) * 0.3) * escala;
@@ -306,6 +310,8 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
         nube.material.opacity = 0.95 * (1 - t) ** 1.4;
       });
     }, () => { for (const nube of humo) nube.visible = false; }, -Math.min(ficha.relojAnimo, 0), humo);
+    // Al reanudar tras una pausa, sigue por donde va la explosión.
+    animaciones.at(-1)!.tiempo = Math.max(ficha.relojAnimo, 0);
   }
 
   /** A quién miran la cámara y las demás fichas. */
@@ -610,7 +616,10 @@ export async function crearEscena(contenedor: HTMLElement, onPerdida: () => void
       }
     },
     pausar(valor: boolean) {
+      const reanuda = pausada && !valor;
       pausada = valor;
+      const explotada = reanuda ? [...fichas.values()].find((f) => f.animo === 'explota') : undefined;
+      if (explotada) soltarHumo(explotada);
       if (valor) {
         cancelar(confeti);
         confeti.visible = false;

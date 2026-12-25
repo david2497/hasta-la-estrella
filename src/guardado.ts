@@ -29,6 +29,36 @@ export function guardarPreferencia(nombre: Preferencia, valor: boolean): void {
   }
 }
 
+/** Lo que va corriendo dentro de una fase. Va aparte de la partida para no redibujar el juego en cada segundo. */
+export interface Avance {
+  /** Tiempo que queda, en la unidad de quien lo guarda. */
+  falta: number;
+  momento?: string;
+  fuera?: number[];
+}
+
+const CLAVE_AVANCE = 'hasta-la-estrella:avance';
+
+/** `marca` dice a qué momento de la partida pertenece; en cualquier otro no se usa. */
+export function cargarAvance(marca: string): Avance | null {
+  try {
+    const guardado = JSON.parse(localStorage.getItem(CLAVE_AVANCE) ?? 'null') as (Avance & { marca: string }) | null;
+    if (guardado?.marca === marca && Number.isFinite(guardado.falta) && (!guardado.fuera || Array.isArray(guardado.fuera))) return guardado;
+  } catch {
+    // Dañado o bloqueado: esa fase empieza de cero.
+  }
+  return null;
+}
+
+export function guardarAvance(marca: string, avance: Avance | null): void {
+  try {
+    if (avance) localStorage.setItem(CLAVE_AVANCE, JSON.stringify({ marca, ...avance }));
+    else localStorage.removeItem(CLAVE_AVANCE);
+  } catch {
+    // Sin almacenamiento, recargar reinicia el tiempo.
+  }
+}
+
 export function cargar(): Estado | null {
   try {
     const guardado: unknown = JSON.parse(localStorage.getItem(CLAVE) ?? 'null');

@@ -8,7 +8,7 @@ import {
 } from './reglas.ts';
 import { PERSONAJES } from './dibujos.ts';
 import { sonar } from './sonido.ts';
-import { animosDe, type Vista } from './vista.ts';
+import { animosDe, roboDe, type Vista } from './vista.ts';
 
 interface Props {
   estado: Estado;
@@ -161,11 +161,12 @@ export function Juego({ estado, mostrar, enviar, onRevancha, onSalir }: Props) {
     () => (avanzando ? jugadores.map(() => null) : animosDe({ jugadores, turno, fase, ganador })),
     [avanzando, jugadores, turno, fase, ganador],
   );
+  const robo = avanzando ? null : roboDe(estado);
   const dadoVisible = avanzando ? dado : null;
   const grinch = regla !== null;
   useEffect(() => {
-    mostrar({ jugadores, posiciones, animos, turno: sorteando ? null : protagonista, modo, dado: dadoVisible, girando, grinch });
-  }, [mostrar, jugadores, posiciones, animos, protagonista, sorteando, modo, dadoVisible, girando, grinch]);
+    mostrar({ jugadores, posiciones, animos, robo, turno: sorteando ? null : protagonista, modo, dado: dadoVisible, girando, grinch });
+  }, [mostrar, jugadores, posiciones, animos, robo, protagonista, sorteando, modo, dadoVisible, girando, grinch]);
 
   // Un doble toque no debe pulsar también el botón de la pantalla siguiente.
   const ultimoCambio = useRef(0);

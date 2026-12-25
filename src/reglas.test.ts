@@ -5,7 +5,8 @@ import { PERSONAJES } from './dibujos.ts';
 import {
   CASILLAS, CIUDAD, crearPartida, crearSiglas, DURACION, elegirPersonaje, MAX_JUGADORES, META, reducir, repartirPremios, type Accion, type Carta, type Estado, type Fase,
 } from './reglas.ts';
-import { animosDe } from './vista.ts';
+import { cargarAvance, guardarAvance } from './guardado.ts';
+import { animosDe, roboDe } from './vista.ts';
 
 function partida(n = 3, cambios: Partial<Estado> = {}): Estado {
   const nombres = Array.from({ length: n }, (_, i) => ({ nombre: `J${i}`, sinAlcohol: false, personaje: i }));
@@ -277,10 +278,33 @@ test('cada ficha actúa lo que le pasa a su dueño', () => {
 
   const robo = reducir(conCartas(conCartas(partida(), 0, 'robar'), 1, 'escudo'), { tipo: 'jugarCarta', carta: 'robar', objetivo: 1, robada: 'escudo' });
   assert.deepEqual(animosDe(robo), ['roba', 'robado', null]);
+  // Robar un «Robar» y usarlo enseguida con la misma persona es otro robo, y se actúa de nuevo.
+  const recibida = partida(3, { fase: { tipo: 'regalo', carta: 'robar' } });
+  const primero = reducir(conCartas(conCartas(recibida, 0, 'robar'), 1, 'robar', 'escudo'), { tipo: 'jugarCarta', carta: 'robar', objetivo: 1, robada: 'robar' });
+  const segundo = reducir(primero, { tipo: 'jugarCarta', carta: 'robar', objetivo: 1, robada: 'escudo' });
+  assert.deepEqual([roboDe(recibida), roboDe(primero), roboDe(segundo)], [null, '1-1', '1-0']);
 
   const pregunta = (elegida: number | 'tiempo' | null) =>
     animosDe(partida(2, { fase: { tipo: 'pregunta', categoria: 'navidad', indice: 0, opciones: [0, 1], apuesta: 1, elegida } }));
   assert.deepEqual([pregunta(null), pregunta(1), pregunta('tiempo'), pregunta(0)], [[null, null], [null, null], [null, null], ['festeja', null]]);
+});
+
+test('el avance de una fase solo se retoma en ese mismo momento de la partida', () => {
+  const datos = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (k: string) => datos.get(k) ?? null, setItem: (k: string, v: string) => datos.set(k, v), removeItem: (k: string) => datos.delete(k) },
+  });
+  guardarAvance('a', { falta: 12, fuera: [1] });
+  assert.equal(cargarAvance('a')?.falta, 12);
+  assert.deepEqual(cargarAvance('a')?.fuera, [1]);
+  assert.equal(cargarAvance('b'), null);
+  for (const roto of ['{', 'null', '{"marca":"a"}', '{"marca":"a","falta":"9"}', '{"marca":"a","falta":9,"fuera":1}']) {
+    datos.set([...datos.keys()][0]!, roto);
+    assert.equal(cargarAvance('a'), null);
+  }
+  guardarAvance('a', null);
+  assert.equal(datos.size, 0);
 });
 
 test('una carta recién recibida se puede usar al momento y el turno pasa', () => {
